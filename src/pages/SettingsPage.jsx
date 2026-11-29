@@ -1,0 +1,147 @@
+import { useState } from 'react';
+import { useNavigate } from 'react-router-dom';
+import {
+  Bell,
+  BookOpen,
+  Check,
+  Database,
+  GraduationCap,
+  Info,
+  LogOut,
+  RefreshCw,
+  ShieldCheck,
+  Sparkles,
+  Target,
+} from 'lucide-react';
+import { useAuth } from '../contexts/AuthContext';
+import { resetDemoState } from '../data/demoApi';
+import { Card, PageHeader, SectionHeader, StatusBadge, Toast } from '../components/ui';
+import { DEMO_USER, SUBJECTS } from '../data/demoData';
+
+export default function SettingsPage() {
+  const { user, demo, logout } = useAuth();
+  const navigate = useNavigate();
+  const [toast, setToast] = useState(null);
+  const [preferences, setPreferences] = useState({ reminders: true, citations: true, compact: false });
+
+  const reset = () => {
+    resetDemoState();
+    setToast({ tone: 'success', message: 'Demo data reset to the original ECE sample dataset.' });
+  };
+
+  const signOut = async () => {
+    await logout();
+    navigate('/login');
+  };
+
+  return (
+    <div>
+      <PageHeader kicker="Workspace preferences" title="Settings" subtitle="Manage your profile, learning preferences and demo workspace." />
+
+      <div className="grid gap-5 lg:grid-cols-[1.4fr_1fr]">
+        <div className="space-y-5">
+          <Card className="p-6">
+            <SectionHeader title="Student profile" description="Your demo academic profile" />
+            <div className="flex flex-wrap items-center gap-4 rounded-xl border border-slate-100 bg-slate-50/60 p-4">
+              <div className="grid h-14 w-14 place-items-center rounded-2xl bg-gradient-to-br from-indigo-500 to-violet-500 text-lg font-bold text-white shadow-md">
+                {user?.initials || 'AM'}
+              </div>
+              <div className="min-w-0 flex-1">
+                <p className="text-base font-bold text-ink">{user?.username || DEMO_USER.username}</p>
+                <p className="text-xs text-muted">{user?.email || DEMO_USER.email}</p>
+                <div className="mt-2 flex flex-wrap gap-2">
+                  <span className="gf-badge-indigo"><GraduationCap className="h-3 w-3" /> {DEMO_USER.program}</span>
+                  <span className="gf-badge-neutral">{DEMO_USER.semester}</span>
+                  {demo && <StatusBadge status="medium" label="Demo account" />}
+                </div>
+              </div>
+            </div>
+            <div className="mt-4 grid gap-3 sm:grid-cols-2">
+              {[
+                { label: 'Target examination', value: DEMO_USER.exam },
+                { label: 'Exam date', value: DEMO_USER.examDate },
+              ].map((item) => (
+                <div key={item.label} className="rounded-xl border border-slate-200 p-3.5">
+                  <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">{item.label}</p>
+                  <p className="mt-1 text-xs font-semibold text-ink">{item.value}</p>
+                </div>
+              ))}
+            </div>
+          </Card>
+
+          <Card className="p-6">
+            <SectionHeader title="Subjects in your syllabus" description="Used to organise your topic map" />
+            <div className="grid gap-2 sm:grid-cols-2">
+              {SUBJECTS.map((subject) => (
+                <div key={subject.id} className="flex items-center gap-3 rounded-xl border border-slate-100 bg-slate-50/60 p-3">
+                  <div className="grid h-8 w-8 place-items-center rounded-lg bg-white text-indigo-600 shadow-sm ring-1 ring-slate-200"><BookOpen className="h-4 w-4" /></div>
+                  <div className="min-w-0 flex-1"><p className="text-xs font-semibold text-ink">{subject.name}</p><p className="text-[10px] text-slate-400">{subject.code}</p></div>
+                  <span className="gf-badge-neutral">{subject.weightage}%</span>
+                </div>
+              ))}
+            </div>
+          </Card>
+
+          <Card className="p-6">
+            <SectionHeader title="Learning preferences" description="Personalise how GapFinder AI works for you" />
+            <div className="divide-y divide-slate-100">
+              {[
+                { key: 'reminders', title: 'Revision reminders', description: 'Show notifications for upcoming study sessions', icon: Bell },
+                { key: 'citations', title: 'Always show citations', description: 'Include source references with every explanation', icon: ShieldCheck },
+                { key: 'compact', title: 'Compact dashboard', description: 'Fit more diagnostic information on screen', icon: Target },
+              ].map((item) => (
+                <div key={item.key} className="flex items-center gap-3 py-3.5">
+                  <div className="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-slate-100 text-slate-600"><item.icon className="h-4 w-4" /></div>
+                  <div className="min-w-0 flex-1"><p className="text-xs font-semibold text-ink">{item.title}</p><p className="text-[11px] text-muted">{item.description}</p></div>
+                  <button
+                    onClick={() => setPreferences((prev) => ({ ...prev, [item.key]: !prev[item.key] }))}
+                    className={`relative h-6 w-11 shrink-0 rounded-full transition ${preferences[item.key] ? 'bg-indigo-600' : 'bg-slate-300'}`}
+                    aria-label={`Toggle ${item.title}`}
+                  >
+                    <span className={`absolute top-0.5 h-5 w-5 rounded-full bg-white shadow transition-all ${preferences[item.key] ? 'left-[22px]' : 'left-0.5'}`} />
+                  </button>
+                </div>
+              ))}
+            </div>
+          </Card>
+        </div>
+
+        <div className="space-y-5">
+          <Card className="p-6">
+            <SectionHeader title="Demo workspace" description="For judges and presentations" />
+            <div className="rounded-xl border border-indigo-200 bg-gradient-to-br from-indigo-50 to-white p-4">
+              <div className="flex items-center gap-2 text-xs font-bold text-indigo-800"><Sparkles className="h-4 w-4" /> Sample dataset loaded</div>
+              <p className="mt-1.5 text-[11px] leading-relaxed text-indigo-800/80">
+                5 sources, 42 syllabus topics, 11 assessed topics, 4 diagnostic attempts and a 5-day revision plan.
+              </p>
+            </div>
+            <button onClick={reset} className="gf-btn-secondary mt-4 w-full !py-2.5 text-xs"><RefreshCw className="h-3.5 w-3.5" /> Reset demo data</button>
+            <button onClick={signOut} className="gf-btn-danger mt-2 w-full !py-2.5 text-xs"><LogOut className="h-3.5 w-3.5" /> {demo ? 'Exit demo workspace' : 'Sign out'}</button>
+          </Card>
+
+          <Card className="p-6">
+            <SectionHeader title="How the AI stays grounded" description="Trust and transparency" />
+            <div className="space-y-3">
+              {[
+                { icon: Database, title: 'Retrieve', body: 'Your documents are chunked and ranked by relevance.' },
+                { icon: ShieldCheck, title: 'Constrain', body: 'The model sees only retrieved passages, never open internet.' },
+                { icon: Check, title: 'Cite', body: 'Every answer links back to chapter, section and page.' },
+              ].map((item) => (
+                <div key={item.title} className="flex gap-3 rounded-xl border border-slate-100 bg-slate-50/60 p-3">
+                  <div className="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-white text-indigo-600 shadow-sm ring-1 ring-slate-200"><item.icon className="h-4 w-4" /></div>
+                  <div><p className="text-xs font-bold text-ink">{item.title}</p><p className="mt-0.5 text-[11px] leading-relaxed text-muted">{item.body}</p></div>
+                </div>
+              ))}
+            </div>
+          </Card>
+
+          <div className="rounded-2xl border border-slate-200 bg-white p-5 text-[11px] leading-relaxed text-muted">
+            <p className="flex items-center gap-1.5 font-semibold text-ink"><Info className="h-3.5 w-3.5 text-indigo-500" /> About this build</p>
+            <p className="mt-1.5">GapFinder AI · v1.0 · React + Vite frontend with a Flask retrieval API. This workspace is running on local demo data.</p>
+          </div>
+        </div>
+      </div>
+      <Toast toast={toast} onClose={() => setToast(null)} />
+    </div>
+  );
+}

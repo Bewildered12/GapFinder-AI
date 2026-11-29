@@ -1,4 +1,4 @@
-import { Routes, Route, Navigate } from 'react-router-dom';
+import { Navigate, Route, Routes } from 'react-router-dom';
 import { useAuth } from './contexts/AuthContext';
 import Layout from './components/Layout';
 import LoginPage from './pages/LoginPage';
@@ -10,17 +10,19 @@ import GapReportPage from './pages/GapReportPage';
 import RevisionPlanPage from './pages/RevisionPlanPage';
 import ExplainPage from './pages/ExplainPage';
 import ProgressPage from './pages/ProgressPage';
+import SettingsPage from './pages/SettingsPage';
+import { LoadingBlock } from './components/ui';
 
 function ProtectedRoute({ children }) {
   const { user, loading } = useAuth();
   if (loading) {
     return (
-      <div className="flex items-center justify-center min-h-screen">
-        <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-indigo-600"></div>
+      <div className="min-h-screen bg-canvas p-8">
+        <LoadingBlock />
       </div>
     );
   }
-  return user ? children : <Navigate to="/login" />;
+  return user ? children : <Navigate to="/login" replace />;
 }
 
 export default function App() {
@@ -43,7 +45,9 @@ export default function App() {
         <Route path="revision-plan" element={<RevisionPlanPage />} />
         <Route path="explain" element={<ExplainPage />} />
         <Route path="progress" element={<ProgressPage />} />
+        <Route path="settings" element={<SettingsPage />} />
       </Route>
+      <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>
   );
 }

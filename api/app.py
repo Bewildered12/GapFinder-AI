@@ -24,6 +24,13 @@ load_dotenv()
 
 from server.models import db, User, Material, TopicMap, QuizAttempt, QuizQuestion, TopicScore, RevisionPlan
 from server.services import rag_engine, quiz_engine, gap_analyzer
+from server.validation import (
+    MATERIAL_TYPES,
+    MAX_QUERY_LENGTH,
+    bounded_float,
+    bounded_int,
+    clean_answers,
+)
 
 # ---------------------------------------------------------------------------
 # App Setup
@@ -141,6 +148,7 @@ def register():
         db.session.rollback()
         return jsonify({"error": "Username or email is already registered."}), 409
 
+    session.clear()
     session["user_id"] = user.id
     return jsonify({"message": "Registered successfully", "user": user.to_dict()}), 201
 
@@ -160,6 +168,7 @@ def login():
     if not user or not check_password_hash(user.password_hash, password):
         return jsonify({"error": "Invalid username/email or password."}), 401
 
+    session.clear()
     session["user_id"] = user.id
     return jsonify({"message": "Logged in", "user": user.to_dict()})
 
@@ -194,6 +203,9 @@ def upload_material():
 
     if not file.filename:
         return jsonify({"error": "No file selected"}), 400
+
+    if material_type not in MATERIAL_TYPES:
+        return jsonify({"error": "material_type must be syllabus, notes, or past_paper"}), 400
 
     if not allowed_file(file.filename):
         return jsonify({"error": "Only PDF, TXT, and MD files are allowed"}), 400
@@ -346,8 +358,10 @@ def rebuild_topic_map():
 @login_required
 def generate_quiz():
     user = current_user()
-    data = request.get_json() or {}
-    num_questions = data.get("num_questions", 10)
+    data = request.get_json(silent=True) or {}
+    num_questions = bounded_int(data.get("num_questions"), 10, 5, 20)
+    if num_questions is None:
+        return jsonify({"error": "num_questions must be an integer between 5 and 20"}), 400
 
     # Get topics from topic map
     topics = TopicMap.query.filter_by(user_id=user.id, parent_topic=None).all()
@@ -402,7 +416,9 @@ def submit_quiz(attempt_id):
         return jsonify({"error": "Quiz not found"}), 404
 
     data = request.get_json(silent=True) or {}
-    answers = data.get("answers", {})  # {question_id: "A"/"B"/"C"/"D"}
+    answers = clean_answers(data.get("answers", {}))
+    if answers is None:
+        return jsonify({"error": "Answers must be a map of question IDs to A, B, C, or D"}), 400
 
     correct_count = 0
     results = []
@@ -545,9 +561,13 @@ def get_gap_report():
 @login_required
 def create_revision_plan():
     user = current_user()
-    data = request.get_json() or {}
-    available_days = data.get("available_days", 7)
-    hours_per_day = data.get("hours_per_day", 2.0)
+    data = request.get_json(silent=True) or {}
+    available_days = bounded_int(data.get("available_days"), 7, 1, 30)
+    hours_per_day = bounded_float(data.get("hours_per_day"), 2.0, 0.5, 12)
+    if available_days is None or hours_per_day is None:
+        return jsonify({
+            "error": "available_days must be 1-30 and hours_per_day must be 0.5-12"
+        }), 400
 
     # Get gap report
     attempt = QuizAttempt.query.filter_by(user_id=user.id).filter(
@@ -600,10 +620,12 @@ def get_revision_plan():
 def explain_topic():
     user = current_user()
     data = request.get_json(silent=True) or {}
-    query = data.get("query", "").strip()
-
+    query = data.get("query", "")
+    query = query.strip() if isinstance(query, str) else ""
     if not query:
         return jsonify({"error": "Please provide a question or topic"}), 400
+    if len(query) > MAX_QUERY_LENGTH:
+        return jsonify({"error": f"Query must be at most {MAX_QUERY_LENGTH} characters"}), 400
 
     # RETRIEVAL
     retrieved = rag_engine.retrieve(user.id, query, n_results=5)

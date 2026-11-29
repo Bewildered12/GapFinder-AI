@@ -20,13 +20,13 @@ import numpy as np
 from sklearn.feature_extraction.text import TfidfVectorizer
 from sklearn.metrics.pairwise import cosine_similarity
 
-import PyPDF2
+from pypdf import PdfReader
 try:
     import pdfplumber
 except ImportError:
     pdfplumber = None
 
-import google.generativeai as genai
+from google import genai
 
 # ---------------------------------------------------------------------------
 # Configuration
@@ -36,13 +36,13 @@ LOCAL_STORE_DIR = os.environ.get("RAG_STORE_DIR") or os.path.join(
 )
 CHUNK_SIZE = 800  # characters per chunk
 CHUNK_OVERLAP = 150
-GEMINI_MODEL = "gemini-3.5-flash-lite"
+GEMINI_MODEL = os.environ.get("GEMINI_MODEL", "gemini-3.5-flash-lite")
 
 # Serverless filesystems are ephemeral, so hosted deployments retrieve directly
 # from the rows already stored in Postgres instead of a local cache.
 USE_DB_STORE = bool(os.environ.get("DATABASE_URL"))
 
-_genai_configured = False
+_genai_client = None
 
 
 def _local_store_path(user_id: int) -> str:
@@ -64,17 +64,16 @@ def _save_local_store(user_id: int, items: list[dict]):
         json.dump(items, f, ensure_ascii=False)
 
 
-def _ensure_genai():
-    global _genai_configured
-    if not _genai_configured:
+def _get_genai_client():
+    global _genai_client
+    if _genai_client is None:
         api_key = os.environ.get("GEMINI_API_KEY", "")
-        if api_key and api_key != "your-gemini-api-key-here":
-            genai.configure(api_key=api_key)
-            _genai_configured = True
-        else:
+        if not api_key or api_key == "your-gemini-api-key-here":
             raise RuntimeError(
                 "GEMINI_API_KEY not set. Please set it in your .env file."
             )
+        _genai_client = genai.Client(api_key=api_key)
+    return _genai_client
 
 
 # ---------------------------------------------------------------------------
@@ -96,12 +95,11 @@ def extract_text_from_pdf(file_path: str) -> str:
         except Exception:
             pages = []
 
-    with open(file_path, "rb") as f:
-        reader = PyPDF2.PdfReader(f)
-        for i, page in enumerate(reader.pages):
-            text = page.extract_text() or ""
-            if text.strip():
-                pages.append(f"[Page {i+1}]\n{text}")
+    reader = PdfReader(file_path)
+    for i, page in enumerate(reader.pages):
+        text = page.extract_text() or ""
+        if text.strip():
+            pages.append(f"[Page {i+1}]\n{text}")
     return "\n\n".join(pages)
 
 
@@ -118,9 +116,25 @@ def chunk_text(text: str, filename: str, chunk_size: int = CHUNK_SIZE, overlap: 
 
     chunks = []
     current_section = "General"
+    current_page = "1"
+    chunk_section = "General"
+    chunk_page = "1"
     paragraphs = re.split(r"\n\s*\n", text)
     current_chunk = ""
-    current_page = "1"
+
+    def append_chunk():
+        if not current_chunk.strip():
+            return
+        chunk_id = hashlib.md5(current_chunk.encode()).hexdigest()[:12]
+        chunks.append({
+            "id": f"{filename}_{chunk_id}",
+            "text": current_chunk.strip(),
+            "metadata": {
+                "filename": filename,
+                "page": chunk_page,
+                "section": chunk_section,
+            },
+        })
 
     for para in paragraphs:
         page_match = re.search(r"\[Page (\d+)\]", para)
@@ -131,34 +145,20 @@ def chunk_text(text: str, filename: str, chunk_size: int = CHUNK_SIZE, overlap: 
         if section_match:
             current_section = section_match.group(1).strip()
 
+        if not current_chunk:
+            chunk_page = current_page
+            chunk_section = current_section
+
         if len(current_chunk) + len(para) <= chunk_size:
             current_chunk += "\n\n" + para if current_chunk else para
         else:
-            if current_chunk.strip():
-                chunk_id = hashlib.md5(current_chunk.encode()).hexdigest()[:12]
-                chunks.append({
-                    "id": f"{filename}_{chunk_id}",
-                    "text": current_chunk.strip(),
-                    "metadata": {
-                        "filename": filename,
-                        "page": current_page,
-                        "section": current_section,
-                    },
-                })
+            append_chunk()
             overlap_text = current_chunk[-overlap:] if len(current_chunk) > overlap else current_chunk
             current_chunk = overlap_text + "\n\n" + para
+            chunk_page = current_page
+            chunk_section = current_section
 
-    if current_chunk.strip():
-        chunk_id = hashlib.md5(current_chunk.encode()).hexdigest()[:12]
-        chunks.append({
-            "id": f"{filename}_{chunk_id}",
-            "text": current_chunk.strip(),
-            "metadata": {
-                "filename": filename,
-                "page": current_page,
-                "section": current_section,
-            },
-        })
+    append_chunk()
 
     return chunks
 
@@ -203,12 +203,13 @@ def _tfidf_rank(items: list[dict], query: str, n_results: int) -> list[dict]:
     retrieved = []
     for idx in top_indices:
         score = float(sims[idx])
-        if score > 0 or len(retrieved) < min(n_results, len(items)):
-            retrieved.append({
-                "text": items[idx]["text"],
-                "metadata": items[idx]["metadata"],
-                "relevance_score": round(score, 3),
-            })
+        if score <= 0:
+            continue
+        retrieved.append({
+            "text": items[idx]["text"],
+            "metadata": items[idx]["metadata"],
+            "relevance_score": round(score, 3),
+        })
     return retrieved
 
 
@@ -269,7 +270,7 @@ def generate_with_context(
     GENERATION step: send retrieved chunks + prompt to Gemini.
     The model is strictly instructed to use ONLY the provided context.
     """
-    _ensure_genai()
+    client = _get_genai_client()
 
     context_parts = []
     for i, chunk in enumerate(retrieved_chunks, 1):
@@ -291,14 +292,16 @@ Always cite your sources using the [Source N] labels.
 
 {prompt}"""
 
-    model = genai.GenerativeModel(GEMINI_MODEL)
-    response = model.generate_content(full_prompt)
+    response = client.models.generate_content(
+        model=GEMINI_MODEL,
+        contents=full_prompt,
+    )
     return response.text
 
 
 def generate_topic_map(user_id: int, syllabus_text: str) -> list[dict]:
     """Use Gemini to parse syllabus text into structured topics."""
-    _ensure_genai()
+    client = _get_genai_client()
 
     prompt = f"""Analyze this syllabus and extract a structured topic map.
 Return a JSON array where each item has:
@@ -312,8 +315,10 @@ Return ONLY valid JSON, no markdown fences or extra text.
 SYLLABUS:
 {syllabus_text[:8000]}"""
 
-    model = genai.GenerativeModel(GEMINI_MODEL)
-    response = model.generate_content(prompt)
+    response = client.models.generate_content(
+        model=GEMINI_MODEL,
+        contents=prompt,
+    )
     text = response.text.strip()
 
     if text.startswith("```"):

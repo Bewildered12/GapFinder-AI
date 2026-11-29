@@ -3,10 +3,26 @@
   "private": true,
   "version": "1.0.0",
   "type": "module",
+  "description": "AI diagnostic study tool that finds knowledge gaps and builds personalized revision plans",
+  "homepage": "https://gapfinder-ai-alpha.vercel.app",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Bewildered12/GapFinder-AI.git"
+  },
+  "bugs": {
+    "url": "https://github.com/Bewildered12/GapFinder-AI/issues"
+  },
+  "author": "Ramsharan Mahato",
+  "license": "MIT",
+  "engines": {
+    "node": ">=20"
+  },
   "scripts": {
     "dev": "vite",
     "build": "vite build",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "test:api": "node scripts/run-pytest.mjs",
+    "check": "npm run test:api && npm run build"
   },
   "dependencies": {
     "react": "^19.1.0",

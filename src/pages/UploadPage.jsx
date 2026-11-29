@@ -1,221 +1,300 @@
-import { useState, useEffect } from 'react';
-import { uploadMaterial, getMaterials, deleteMaterial } from '../api';
-import { Upload, FileText, Trash2, BookOpen, FileQuestion, ScrollText, Loader2, CheckCircle2, FileUp } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
+import {
+  BookOpen,
+  Check,
+  CheckCircle2,
+  CloudUpload,
+  FileQuestion,
+  FileText,
+  FileUp,
+  Info,
+  Loader2,
+  Map,
+  MoreHorizontal,
+  RefreshCw,
+  ScrollText,
+  Sparkles,
+  Trash2,
+  X,
+} from 'lucide-react';
+import { deleteMaterial, getMaterials, rebuildTopicMap, uploadMaterial } from '../api';
+import {
+  Card,
+  EmptyState,
+  LoadingBlock,
+  Modal,
+  PageHeader,
+  ProgressBar,
+  SectionHeader,
+  Toast,
+  formatDate,
+  formatFileSize,
+} from '../components/ui';
 
-const TYPE_OPTIONS = [
-  { value: 'syllabus', label: 'Syllabus', icon: ScrollText, color: 'bg-purple-50 text-purple-600 ring-purple-100' },
-  { value: 'notes', label: 'Notes / Textbook', icon: BookOpen, color: 'bg-blue-50 text-blue-600 ring-blue-100' },
-  { value: 'past_paper', label: 'Past Paper', icon: FileQuestion, color: 'bg-orange-50 text-orange-600 ring-orange-100' },
+const TYPES = [
+  { value: 'syllabus', label: 'Syllabus', description: 'Units, topics & weightage', icon: ScrollText, tint: 'bg-violet-50 text-violet-600 ring-violet-200' },
+  { value: 'textbook', label: 'Textbook chapter', description: 'Detailed theory & examples', icon: BookOpen, tint: 'bg-indigo-50 text-indigo-600 ring-indigo-200' },
+  { value: 'notes', label: 'Personal notes', description: 'Your summaries & formulas', icon: FileText, tint: 'bg-cyan-50 text-cyan-600 ring-cyan-200' },
+  { value: 'past_paper', label: 'Past paper', description: 'Previous exam questions', icon: FileQuestion, tint: 'bg-amber-50 text-amber-600 ring-amber-200' },
 ];
 
-export default function UploadPage() {
-  const [materials, setMaterials] = useState([]);
-  const [file, setFile] = useState(null);
-  const [materialType, setMaterialType] = useState('notes');
-  const [uploading, setUploading] = useState(false);
-  const [message, setMessage] = useState(null);
-  const [loading, setLoading] = useState(true);
-  const [dragOver, setDragOver] = useState(false);
+const typeMeta = Object.fromEntries(TYPES.map((type) => [type.value, type]));
 
-  const fetchMaterials = () => {
+export default function UploadPage() {
+  const navigate = useNavigate();
+  const inputRef = useRef(null);
+  const [materials, setMaterials] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [type, setType] = useState('syllabus');
+  const [file, setFile] = useState(null);
+  const [dragOver, setDragOver] = useState(false);
+  const [uploading, setUploading] = useState(false);
+  const [building, setBuilding] = useState(false);
+  const [confirm, setConfirm] = useState(null);
+  const [toast, setToast] = useState(null);
+
+  const load = () => {
     getMaterials()
-      .then((res) => setMaterials(res.data.materials))
-      .catch(() => {})
+      .then((res) => setMaterials(res.data.materials || []))
+      .catch(() => setToast({ tone: 'error', message: 'Could not load your materials.' }))
       .finally(() => setLoading(false));
   };
 
+  useEffect(() => { load(); }, []);
+
   useEffect(() => {
-    fetchMaterials();
-  }, []);
+    if (!materials.some((item) => item.status === 'processing')) return undefined;
+    const timer = setTimeout(load, 1400);
+    return () => clearTimeout(timer);
+  }, [materials]);
 
-  const handleUpload = async (e) => {
-    e.preventDefault();
-    if (!file) return;
-
+  const handleUpload = async (event) => {
+    event?.preventDefault();
+    if (!file || uploading) return;
     setUploading(true);
-    setMessage(null);
     try {
-      const res = await uploadMaterial(file, materialType);
-      setMessage({ type: 'success', text: res.data.message });
+      await uploadMaterial(file, type);
       setFile(null);
-      const input = document.getElementById('file-input');
-      if (input) input.value = '';
-      fetchMaterials();
+      if (inputRef.current) inputRef.current.value = '';
+      setToast({ tone: 'success', message: 'Upload started. Text extraction is running in the background.' });
+      load();
     } catch (err) {
-      setMessage({ type: 'error', text: err.response?.data?.error || 'Upload failed' });
+      setToast({ tone: 'error', message: err.response?.data?.error || 'Upload failed. Try a PDF, TXT or MD file.' });
     } finally {
       setUploading(false);
     }
   };
 
-  const handleDelete = async (id) => {
+  const handleDelete = async () => {
+    if (!confirm) return;
     try {
-      await deleteMaterial(id);
-      fetchMaterials();
-    } catch (err) {
-      setMessage({ type: 'error', text: 'Could not delete material' });
+      await deleteMaterial(confirm.id);
+      setToast({ tone: 'success', message: `${confirm.filename} removed from your sources.` });
+      setConfirm(null);
+      load();
+    } catch {
+      setToast({ tone: 'error', message: 'Could not remove that document.' });
     }
   };
 
-  const onDrop = (e) => {
-    e.preventDefault();
-    setDragOver(false);
-    if (e.dataTransfer.files && e.dataTransfer.files[0]) {
-      setFile(e.dataTransfer.files[0]);
+  const handleBuild = async () => {
+    setBuilding(true);
+    try {
+      await rebuildTopicMap();
+      setToast({ tone: 'success', message: 'Topic map generated from your uploaded sources.' });
+      setTimeout(() => navigate('/topic-map'), 500);
+    } catch (err) {
+      setToast({ tone: 'error', message: err.response?.data?.error || 'Could not generate the topic map.' });
+    } finally {
+      setBuilding(false);
     }
   };
+
+  const indexed = materials.filter((m) => m.status === 'indexed').length;
+  const totalChunks = materials.reduce((sum, m) => sum + (m.chunkCount || 0), 0);
+  const totalTopics = materials.reduce((sum, m) => sum + (m.topicsDetected || 0), 0);
 
   return (
     <div>
-      <div className="mb-6 animate-slide-up">
-        <h1 className="page-title">Upload Study Materials</h1>
-        <p className="page-subtitle">
-          Upload your syllabus, textbook chapters, notes, and past exam papers. The AI will index them
-          for quiz generation and topic analysis.
-        </p>
+      <PageHeader
+        kicker="Knowledge sources"
+        title="My study materials"
+        subtitle="Upload your syllabus, textbook chapters, notes and previous papers. Everything the AI says is cited back to these sources."
+        actions={
+          <button onClick={handleBuild} disabled={building} className="gf-btn-indigo">
+            {building ? <Loader2 className="h-4 w-4 animate-spin" /> : <Sparkles className="h-4 w-4" />}
+            {building ? 'Building map…' : 'Generate topic map'}
+          </button>
+        }
+      />
+
+      <div className="mb-6 grid grid-cols-2 gap-4 lg:grid-cols-4">
+        {[
+          { label: 'Source documents', value: materials.length, icon: FileText, tone: 'bg-indigo-50 text-indigo-600' },
+          { label: 'Indexed sources', value: indexed, icon: CheckCircle2, tone: 'bg-emerald-50 text-emerald-600' },
+          { label: 'Text chunks', value: totalChunks, icon: BookOpen, tone: 'bg-violet-50 text-violet-600' },
+          { label: 'Detected topics', value: totalTopics, icon: Map, tone: 'bg-amber-50 text-amber-600' },
+        ].map((stat) => (
+          <Card key={stat.label} className="flex items-center gap-3 p-4">
+            <div className={`grid h-10 w-10 shrink-0 place-items-center rounded-xl ${stat.tone}`}><stat.icon className="h-[18px] w-[18px]" /></div>
+            <div>
+              <p className="gf-mono text-xl font-bold leading-none text-ink">{stat.value}</p>
+              <p className="mt-1 text-[11px] text-muted">{stat.label}</p>
+            </div>
+          </Card>
+        ))}
       </div>
 
-      {/* Upload Form */}
-      <div className="card mb-8">
-        <form onSubmit={handleUpload}>
-          {/* Material Type */}
-          <div className="mb-5">
-            <label className="block text-sm font-medium text-slate-700 mb-2">Material Type</label>
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-              {TYPE_OPTIONS.map((opt) => (
-                <button
-                  key={opt.value}
-                  type="button"
-                  onClick={() => setMaterialType(opt.value)}
-                  className={`p-3.5 rounded-xl border-2 text-left transition-all ${
-                    materialType === opt.value
-                      ? 'border-indigo-500 bg-indigo-50/60 ring-2 ring-indigo-500/20'
-                      : 'border-slate-200 hover:border-slate-300'
-                  }`}
-                >
-                  <div className={`w-9 h-9 rounded-lg ring-1 ${opt.color} flex items-center justify-center mb-2`}>
-                    <opt.icon className="w-4 h-4" />
-                  </div>
-                  <p className="text-sm font-semibold text-slate-800">{opt.label}</p>
-                </button>
-              ))}
-            </div>
+      <div className="grid gap-6 xl:grid-cols-[1.05fr_1fr]">
+        <Card className="p-6">
+          <SectionHeader title="Add a new source" description="PDF, TXT or MD · up to 50 MB" />
+          <div className="mb-5 grid grid-cols-2 gap-2 sm:grid-cols-4">
+            {TYPES.map((option) => (
+              <button
+                key={option.value}
+                type="button"
+                onClick={() => setType(option.value)}
+                className={`rounded-xl border p-3 text-left transition ${type === option.value ? 'border-indigo-400 bg-indigo-50/60 ring-2 ring-indigo-100' : 'border-slate-200 hover:border-slate-300 hover:bg-slate-50'}`}
+              >
+                <div className={`mb-2 grid h-8 w-8 place-items-center rounded-lg ring-1 ${option.tint}`}><option.icon className="h-4 w-4" /></div>
+                <p className="text-[11px] font-bold leading-tight text-ink">{option.label}</p>
+                <p className="mt-0.5 hidden text-[10px] leading-tight text-muted sm:block">{option.description}</p>
+              </button>
+            ))}
           </div>
 
-          {/* File Input */}
-          <div className="mb-5">
-            <label className="block text-sm font-medium text-slate-700 mb-2">File (PDF, TXT, or MD)</label>
+          <form onSubmit={handleUpload}>
             <div
-              onDragOver={(e) => { e.preventDefault(); setDragOver(true); }}
+              onDragOver={(event) => { event.preventDefault(); setDragOver(true); }}
               onDragLeave={() => setDragOver(false)}
-              onDrop={onDrop}
-              className={`border-2 border-dashed rounded-xl p-8 text-center transition-colors ${
-                dragOver ? 'border-indigo-400 bg-indigo-50/50' : 'border-slate-300 hover:border-indigo-400'
-              }`}
+              onDrop={(event) => {
+                event.preventDefault();
+                setDragOver(false);
+                if (event.dataTransfer.files?.[0]) setFile(event.dataTransfer.files[0]);
+              }}
+              className={`relative flex flex-col items-center justify-center rounded-2xl border-2 border-dashed px-5 py-10 text-center transition ${dragOver ? 'border-indigo-400 bg-indigo-50/60' : file ? 'border-emerald-300 bg-emerald-50/30' : 'border-slate-300 bg-slate-50/40 hover:border-indigo-300'}`}
             >
               <input
-                id="file-input"
+                ref={inputRef}
+                id="material-file"
                 type="file"
                 accept=".pdf,.txt,.md"
-                onChange={(e) => setFile(e.target.files[0])}
+                onChange={(event) => setFile(event.target.files?.[0] || null)}
                 className="hidden"
               />
               {file ? (
-                <div className="flex flex-col items-center gap-2">
-                  <div className="w-12 h-12 rounded-xl bg-emerald-50 text-emerald-600 ring-1 ring-emerald-100 flex items-center justify-center">
-                    <FileUp className="w-6 h-6" />
-                  </div>
-                  <p className="text-sm font-medium text-slate-700 flex items-center gap-2">
-                    <FileText className="w-4 h-4" />
-                    {file.name} ({(file.size / 1024).toFixed(1)} KB)
-                  </p>
-                  <label htmlFor="file-input" className="cursor-pointer text-xs text-indigo-600 hover:text-indigo-800 font-medium">
-                    Choose a different file
-                  </label>
-                </div>
+                <>
+                  <div className="mb-3 grid h-12 w-12 place-items-center rounded-2xl bg-white text-emerald-600 shadow-sm ring-1 ring-emerald-200"><FileUp className="h-5 w-5" /></div>
+                  <p className="max-w-full truncate text-sm font-semibold text-ink">{file.name}</p>
+                  <p className="mt-1 text-xs text-muted">{formatFileSize(file.size)} · {typeMeta[type].label}</p>
+                  <button type="button" onClick={() => { setFile(null); if (inputRef.current) inputRef.current.value = ''; }} className="mt-3 flex items-center gap-1 text-[11px] font-semibold text-slate-500 hover:text-red-600">
+                    <X className="h-3 w-3" /> Remove
+                  </button>
+                </>
               ) : (
                 <>
-                  <Upload className="w-10 h-10 text-slate-400 mx-auto mb-3" />
-                  <label htmlFor="file-input" className="cursor-pointer">
-                    <span className="text-indigo-600 font-semibold hover:text-indigo-800">Choose a file</span>
-                    <span className="text-slate-500"> or drag and drop here</span>
-                  </label>
+                  <div className="mb-3 grid h-12 w-12 place-items-center rounded-2xl bg-white text-indigo-600 shadow-sm ring-1 ring-slate-200"><CloudUpload className="h-5 w-5" /></div>
+                  <p className="text-sm font-semibold text-ink">Drop your file here</p>
+                  <p className="mt-1 text-xs text-muted">or <label htmlFor="material-file" className="cursor-pointer font-semibold text-indigo-600 hover:text-indigo-800">browse your computer</label></p>
+                  <p className="mt-4 flex items-center gap-1.5 text-[10px] text-slate-400"><Info className="h-3 w-3" /> Text is extracted locally and indexed for retrieval</p>
                 </>
               )}
             </div>
+            <button type="submit" disabled={!file || uploading} className="gf-btn-primary mt-4 w-full !py-3">
+              {uploading ? <><Loader2 className="h-4 w-4 animate-spin" /> Uploading & indexing…</> : <><FileUp className="h-4 w-4" /> Upload & index source</>}
+            </button>
+          </form>
+        </Card>
+
+        <Card className="p-6">
+          <SectionHeader title="How sources become knowledge" description="A transparent, grounded pipeline" />
+          <div className="space-y-3">
+            {[
+              { number: '01', title: 'Extract text', body: 'Pages and section headings are parsed from each document.', icon: FileText },
+              { number: '02', title: 'Chunk with overlap', body: 'Text is split into overlapping chunks with page metadata retained.', icon: BookOpen },
+              { number: '03', title: 'Index for retrieval', body: 'TF-IDF ranking finds the exact passages behind every answer.', icon: Sparkles },
+              { number: '04', title: 'Build topic map', body: 'Syllabus topics and past-paper frequency become your study map.', icon: Map },
+            ].map((step, index) => (
+              <div key={step.number} className="relative flex gap-3 rounded-xl border border-slate-100 bg-slate-50/60 p-3.5">
+                <div className="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-white text-indigo-600 shadow-sm ring-1 ring-slate-200"><step.icon className="h-4 w-4" /></div>
+                <div className="min-w-0">
+                  <p className="text-xs font-bold text-ink"><span className="mr-1.5 text-indigo-400">{step.number}</span>{step.title}</p>
+                  <p className="mt-0.5 text-[11px] leading-relaxed text-muted">{step.body}</p>
+                </div>
+                {index < 3 && <div className="absolute left-[26px] top-full z-10 h-3 w-px bg-slate-200" />}
+              </div>
+            ))}
           </div>
+          <div className="mt-5 rounded-xl border border-indigo-200 bg-indigo-50/60 p-3.5">
+            <p className="flex items-center gap-1.5 text-xs font-semibold text-indigo-800"><Check className="h-3.5 w-3.5" /> Source-only answers</p>
+            <p className="mt-1 text-[11px] leading-relaxed text-indigo-700/80">If a topic is not in your uploaded material, the assistant says so instead of inventing an answer.</p>
+          </div>
+        </Card>
+      </div>
 
-          {/* Submit */}
-          <button type="submit" className="btn-primary" disabled={!file || uploading}>
-            {uploading ? (
-              <>
-                <Loader2 className="w-4 h-4 animate-spin" />
-                Uploading &amp; Indexing...
-              </>
-            ) : (
-              <>
-                <Upload className="w-4 h-4" />
-                Upload &amp; Index
-              </>
-            )}
-          </button>
-        </form>
-
-        {/* Message */}
-        {message && (
-          <div
-            className={`mt-4 p-3 rounded-lg text-sm flex items-center gap-2 animate-fade-in ${
-              message.type === 'success'
-                ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
-                : 'bg-rose-50 text-rose-700 border border-rose-200'
-            }`}
-          >
-            {message.type === 'success' && <CheckCircle2 className="w-4 h-4" />}
-            {message.text}
+      <div className="mt-7">
+        <SectionHeader title="Source documents" description={`${materials.length} files in your workspace`} />
+        {loading ? <LoadingBlock rows={2} /> : materials.length === 0 ? (
+          <EmptyState icon={FileText} title="No materials yet" description="Upload a syllabus to start building your topic map." action={<label htmlFor="material-file" className="gf-btn-indigo cursor-pointer">Choose a file</label>} />
+        ) : (
+          <div className="grid gap-3 lg:grid-cols-2">
+            {materials.map((item) => {
+              const meta = typeMeta[item.materialType] || typeMeta.notes;
+              const processing = item.status !== 'indexed';
+              return (
+                <Card key={item.id} className="group p-4 transition hover:border-indigo-200">
+                  <div className="flex items-start gap-3">
+                    <div className={`grid h-11 w-11 shrink-0 place-items-center rounded-xl ring-1 ${meta.tint}`}><meta.icon className="h-5 w-5" /></div>
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <p className="truncate text-[13px] font-semibold text-ink">{item.filename}</p>
+                          <p className="mt-0.5 text-[11px] text-muted">{item.typeLabel} · {formatFileSize(item.size)} · {item.pages} pages</p>
+                        </div>
+                        <button onClick={() => setConfirm(item)} className="gf-icon-btn !h-8 !w-8 opacity-60 group-hover:opacity-100" title="Remove source" aria-label={`Remove ${item.filename}`}>
+                          <Trash2 className="h-4 w-4 text-red-500" />
+                        </button>
+                      </div>
+                      <div className="mt-3 flex flex-wrap items-center gap-2">
+                        <span className={`gf-badge ${processing ? 'gf-badge-medium' : 'gf-badge-strong'}`}>
+                          {processing ? <><Loader2 className="h-3 w-3 animate-spin" /> Processing</> : <><Check className="h-3 w-3" /> Indexed</>}
+                        </span>
+                        <span className="gf-badge-neutral">{item.chunkCount} chunks</span>
+                        <span className="gf-badge-neutral">{item.topicsDetected} topics</span>
+                      </div>
+                      <div className="mt-3">
+                        <div className="mb-1.5 flex items-center justify-between text-[10px] font-medium text-slate-500">
+                          <span>{processing ? 'Extracting content…' : 'Content extracted'}</span>
+                          <span className="gf-mono">{item.extracted}%</span>
+                        </div>
+                        <ProgressBar value={item.extracted} color={processing ? 'medium' : 'strong'} className="!h-1.5" />
+                      </div>
+                      <p className="mt-2.5 truncate text-[10px] text-slate-400">Added {formatDate(item.uploadedAt)} · {item.description}</p>
+                    </div>
+                  </div>
+                </Card>
+              );
+            })}
           </div>
         )}
       </div>
 
-      {/* Materials List */}
-      <h2 className="section-title mb-3">Uploaded Materials ({materials.length})</h2>
-      {loading ? (
-        <div className="flex items-center justify-center h-32">
-          <Loader2 className="w-6 h-6 animate-spin text-slate-400" />
-        </div>
-      ) : materials.length === 0 ? (
-        <div className="card text-center py-14 text-slate-400">
-          <FileText className="w-12 h-12 mx-auto mb-3" />
-          <p className="font-medium text-slate-500">No materials uploaded yet</p>
-          <p className="text-sm mt-1">Upload your first file above!</p>
-        </div>
-      ) : (
-        <div className="space-y-3">
-          {materials.map((mat) => {
-            const typeOpt = TYPE_OPTIONS.find((t) => t.value === mat.material_type) || TYPE_OPTIONS[1];
-            return (
-              <div key={mat.id} className="card card-hover flex items-center gap-4">
-                <div className={`w-10 h-10 rounded-lg ring-1 ${typeOpt.color} flex items-center justify-center shrink-0`}>
-                  <typeOpt.icon className="w-5 h-5" />
-                </div>
-                <div className="flex-1 min-w-0">
-                  <p className="font-semibold text-slate-800 truncate">{mat.filename}</p>
-                  <p className="text-xs text-slate-500">
-                    {typeOpt.label} · {mat.chunk_count} chunks indexed ·{' '}
-                    {new Date(mat.uploaded_at).toLocaleDateString()}
-                  </p>
-                </div>
-                <button
-                  onClick={() => handleDelete(mat.id)}
-                  className="p-2 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition-colors"
-                  title="Delete"
-                >
-                  <Trash2 className="w-4 h-4" />
-                </button>
-              </div>
-            );
-          })}
-        </div>
-      )}
+      <Modal
+        open={!!confirm}
+        onClose={() => setConfirm(null)}
+        title="Remove this source?"
+        description="The document will no longer be used for retrieval, quizzes or explanations."
+        footer={<><button className="gf-btn-secondary" onClick={() => setConfirm(null)}>Cancel</button><button className="gf-btn-danger" onClick={handleDelete}><Trash2 className="h-4 w-4" /> Remove source</button></>}
+      >
+        {confirm && (
+          <div className="flex items-center gap-3 rounded-xl border border-slate-200 bg-slate-50 p-3">
+            <FileText className="h-5 w-5 text-slate-400" />
+            <div><p className="text-sm font-semibold text-ink">{confirm.filename}</p><p className="text-[11px] text-muted">{formatFileSize(confirm.size)} · {confirm.chunkCount} chunks indexed</p></div>
+          </div>
+        )}
+      </Modal>
+      <Toast toast={toast} onClose={() => setToast(null)} />
     </div>
   );
 }

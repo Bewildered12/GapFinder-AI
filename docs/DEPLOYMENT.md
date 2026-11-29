@@ -1,0 +1,44 @@
+# Deployment
+
+The production app runs on Vercel Services:
+
+- **Frontend**: the Vite app at the repository root
+- **Backend**: the Flask API in `api/`
+- **Database**: Postgres (Neon, Supabase, or Vercel Marketplace)
+
+`vercel.json` routes `/api/*` to the backend and all other paths to the frontend. The API entrypoint is `api/app.py`, which exposes the Flask `app` object.
+
+## Environment variables
+
+Set these on the Vercel project for Production, Preview, and Development as needed.
+
+| Variable | Required | Purpose |
+| --- | --- | --- |
+| `GEMINI_API_KEY` | For AI features | Google Gemini API key |
+| `SECRET_KEY` | Yes | Stable Flask session signing key; generate with `python -c "import secrets; print(secrets.token_hex(32))"` |
+| `DATABASE_URL` | Yes | Postgres connection string |
+| `CORS_ORIGINS` | Yes in production | Comma-separated browser origins, e.g. `https://gapfinder-ai-alpha.vercel.app` |
+| `GEMINI_MODEL` | No | Model override; defaults to `gemini-3.5-flash-lite` |
+| `VITE_API_URL` | No | Public backend URL for the frontend build; leave empty when using Vercel's `/api` routing |
+
+Keep `SECRET_KEY` stable across deployments: rotating it signs out every existing session. Local `.env` files are ignored by Git and should never contain production values.
+
+## First deployment
+
+1. Create a Postgres database and copy its connection string into `DATABASE_URL`.
+2. Deploy with `npx vercel --prod`, or connect the GitHub repository for automatic deploys.
+3. Add all environment variables listed above in the Vercel dashboard.
+4. Confirm `https://<your-domain>/api/health` returns `{"app":"GapFinder AI","status":"ok","version":"1.0.0"}`.
+
+With `DATABASE_URL` set, the API persists accounts and materials in Postgres and rebuilds retrieval chunks from those rows. Without it, the API uses SQLite and a local JSON retrieval cache.
+
+## Notes and limitations
+
+- Serverless filesystems are ephemeral. Do not rely on files written to `api/uploads/` for retrieval in production; source text lives in Postgres.
+- Uploads are capped at 50 MB.
+- Session cookies are `HttpOnly`, `SameSite=Lax`, and `Secure` on Vercel.
+- The `/api/rag-info` endpoint describes the deployed retrieval/generation architecture.
+
+## Local development
+
+See [Getting started](../README.md#getting-started) for the two-server local setup and the Windows quick-start script.

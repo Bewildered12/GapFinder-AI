@@ -1,0 +1,28 @@
+# Security policy
+
+## Supported versions
+
+| Version | Supported |
+| --- | --- |
+| 1.0.x | Yes |
+
+## Reporting a vulnerability
+
+Please report security vulnerabilities privately with [GitHub's private vulnerability reporting](https://github.com/Bewildered12/GapFinder-AI/security/advisories/new). Do not open a public issue for a security problem.
+
+Include:
+
+- The affected page, endpoint, or component
+- Steps to reproduce or a proof of concept
+- Potential impact
+- Any relevant version, browser, or deployment details
+
+You should receive an acknowledgement within 72 hours. I will keep you informed while the issue is investigated and will credit you in the fix unless you prefer to remain anonymous.
+
+## Sensitive study material
+
+GapFinder AI is intended for educational study material. Do not upload documents containing personal, patient, or otherwise sensitive information. Uploaded files and local databases are runtime data and are excluded from version control.
+
+## Secrets in this repository
+
+`.env`, `.env.*`, databases, uploads, and the local retrieval cache are ignored by Git. Only `.env.example` is committed, and it contains placeholders. If you believe a secret was committed, report it privately using the link above.

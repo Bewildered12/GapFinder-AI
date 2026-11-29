@@ -36,7 +36,7 @@ try {
     Set-Location $RootDir
     if (-not (Test-Path (Join-Path $RootDir "node_modules"))) {
         Write-Host "Installing Node dependencies (first run only)..." -ForegroundColor Yellow
-        npm install
+        npm ci
     }
     npm run dev
 }
