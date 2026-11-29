@@ -40,10 +40,17 @@ import google.generativeai as genai
 # ---------------------------------------------------------------------------
 # Configuration
 # ---------------------------------------------------------------------------
-CHROMA_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(__file__))), "chroma_data")
+CHROMA_DIR = os.environ.get(
+    "CHROMA_DIR",
+    os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(__file__))), "chroma_data"),
+)
 CHUNK_SIZE = 800  # characters per chunk
 CHUNK_OVERLAP = 150
 GEMINI_MODEL = "gemini-3.5-flash-lite"
+
+# On hosted deployments (e.g. Vercel) the serverless filesystem is ephemeral,
+# so retrieval runs against the rows already stored in Postgres instead.
+USE_DB_STORE = bool(os.environ.get("DATABASE_URL"))
 
 _client = None
 _genai_configured = False
@@ -51,7 +58,7 @@ _genai_configured = False
 
 def _get_chroma_client():
     global _client
-    if chromadb is None:
+    if chromadb is None or USE_DB_STORE:
         return None
     if _client is None:
         os.makedirs(CHROMA_DIR, exist_ok=True)
@@ -194,6 +201,11 @@ def chunk_text(text: str, filename: str, chunk_size: int = CHUNK_SIZE, overlap: 
 
 def store_chunks(user_id: int, chunks: list[dict], material_type: str = "notes"):
     """Embed and store chunks in ChromaDB (or local vector store fallback) for a user."""
+    if USE_DB_STORE:
+        # Full material text is already persisted in the Material row. Retrieval
+        # chunks it on demand, so no separate vector files are needed.
+        return len(chunks)
+
     client = _get_chroma_client()
     if client is not None:
         collection = client.get_or_create_collection(
@@ -231,11 +243,58 @@ def store_chunks(user_id: int, chunks: list[dict], material_type: str = "notes")
     return len(chunks)
 
 
+def _tfidf_rank(items: list[dict], query: str, n_results: int) -> list[dict]:
+    """Rank stored chunks against a query with TF-IDF cosine similarity."""
+    if not items:
+        return []
+
+    texts = [it["text"] for it in items]
+    vectorizer = TfidfVectorizer(stop_words="english")
+    tfidf_matrix = vectorizer.fit_transform(texts + [query])
+    sims = cosine_similarity(tfidf_matrix[-1], tfidf_matrix[:-1]).flatten()
+
+    top_indices = np.argsort(sims)[::-1][:n_results]
+    retrieved = []
+    for idx in top_indices:
+        score = float(sims[idx])
+        if score > 0 or len(retrieved) < min(n_results, len(items)):
+            retrieved.append({
+                "text": items[idx]["text"],
+                "metadata": items[idx]["metadata"],
+                "relevance_score": round(score, 3),
+            })
+    return retrieved
+
+
+def _db_items(user_id: int, material_type: str = None) -> list[dict]:
+    """Rebuild searchable chunks from the material rows stored in Postgres."""
+    from server.models import Material
+
+    rows = Material.query.filter_by(user_id=user_id).all()
+    if material_type:
+        rows = [row for row in rows if row.material_type == material_type]
+
+    items = []
+    for row in rows:
+        for chunk in chunk_text(row.content_text or "", row.filename):
+            meta = chunk["metadata"].copy()
+            meta["material_type"] = row.material_type
+            items.append({
+                "id": chunk["id"],
+                "text": chunk["text"],
+                "metadata": meta,
+            })
+    return items
+
+
 def retrieve(user_id: int, query: str, n_results: int = 5, material_type: str = None) -> list[dict]:
     """
     RETRIEVAL step: search the student's uploaded material.
     Returns list of {text, metadata} dicts — no generation here.
     """
+    if USE_DB_STORE:
+        return _tfidf_rank(_db_items(user_id, material_type), query, n_results)
+
     client = _get_chroma_client()
     if client is not None:
         try:
@@ -273,29 +332,14 @@ def retrieve(user_id: int, query: str, n_results: int = 5, material_type: str = 
     items = _load_local_store(user_id)
     if material_type:
         items = [it for it in items if it.get("metadata", {}).get("material_type") == material_type]
-    if not items:
-        return []
-
-    texts = [it["text"] for it in items]
-    vectorizer = TfidfVectorizer(stop_words="english")
-    tfidf_matrix = vectorizer.fit_transform(texts + [query])
-    sims = cosine_similarity(tfidf_matrix[-1], tfidf_matrix[:-1]).flatten()
-
-    top_indices = np.argsort(sims)[::-1][:n_results]
-    retrieved = []
-    for idx in top_indices:
-        score = float(sims[idx])
-        if score > 0 or len(retrieved) < min(n_results, len(items)):
-            retrieved.append({
-                "text": items[idx]["text"],
-                "metadata": items[idx]["metadata"],
-                "relevance_score": round(score, 3),
-            })
-    return retrieved
+    return _tfidf_rank(items, query, n_results)
 
 
 def clear_user_data(user_id: int):
     """Delete all stored chunks for a user."""
+    if USE_DB_STORE:
+        return
+
     client = _get_chroma_client()
     if client is not None:
         try:

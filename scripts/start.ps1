@@ -7,16 +7,16 @@ $RootDir = Split-Path -Parent (Split-Path -Parent $MyInvocation.MyCommand.Path)
 $VenvPython = Join-Path $RootDir "venv\Scripts\python.exe"
 if (Test-Path $VenvPython) {
     $PythonExe = $VenvPython
-    $PythonArgs = @("app.py")
+    $PythonArgs = @("api/app.py")
 } elseif (Get-Command py -ErrorAction SilentlyContinue) {
     $PythonExe = "py"
-    $PythonArgs = @("-3", "app.py")
+    $PythonArgs = @("-3", "api/app.py")
 } elseif (Get-Command python3 -ErrorAction SilentlyContinue) {
     $PythonExe = "python3"
-    $PythonArgs = @("app.py")
+    $PythonArgs = @("api/app.py")
 } elseif (Get-Command python -ErrorAction SilentlyContinue) {
     $PythonExe = "python"
-    $PythonArgs = @("app.py")
+    $PythonArgs = @("api/app.py")
 } else {
     Write-Error "Python not found. Install Python 3.10+ or create venv first."
     exit 1

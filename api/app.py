@@ -27,12 +27,28 @@ from server.services import rag_engine, quiz_engine, gap_analyzer
 # ---------------------------------------------------------------------------
 app = Flask(__name__)
 app.config["SECRET_KEY"] = os.environ.get("SECRET_KEY") or secrets.token_hex(32)
-app.config["SQLALCHEMY_DATABASE_URI"] = "sqlite:///" + os.path.join(
-    os.path.dirname(__file__), "gapfinder.db"
-)
+
+_data_dir = "/tmp/gapfinder" if os.environ.get("VERCEL") else os.path.dirname(__file__)
+os.makedirs(_data_dir, exist_ok=True)
+
+_database_url = os.environ.get("DATABASE_URL", "").strip()
+if _database_url.startswith("postgres://"):
+    _database_url = _database_url.replace("postgres://", "postgresql://", 1)
+
+if _database_url:
+    app.config["SQLALCHEMY_DATABASE_URI"] = _database_url
+    app.config["SQLALCHEMY_ENGINE_OPTIONS"] = {
+        "pool_pre_ping": True,
+        "pool_recycle": 300,
+    }
+else:
+    app.config["SQLALCHEMY_DATABASE_URI"] = "sqlite:///" + os.path.join(
+        _data_dir, "gapfinder.db"
+    )
+
 app.config["SQLALCHEMY_TRACK_MODIFICATIONS"] = False
 app.config["MAX_CONTENT_LENGTH"] = 50 * 1024 * 1024  # 50 MB max upload
-app.config["UPLOAD_FOLDER"] = os.path.join(os.path.dirname(__file__), "uploads")
+app.config["UPLOAD_FOLDER"] = os.path.join(_data_dir, "uploads")
 
 _allowed_origins = os.environ.get(
     "CORS_ORIGINS", "http://localhost:5173,http://127.0.0.1:5173"
@@ -655,6 +671,12 @@ def init_db():
                     password_hash=generate_password_hash("demo123"),
                 ))
                 db.session.commit()
+
+
+# Serverless functions have no __main__ block, so initialise the hosted database
+# when the module is imported. This is a no-op once the tables already exist.
+if os.environ.get("DATABASE_URL"):
+    init_db()
 
 
 # ---------------------------------------------------------------------------

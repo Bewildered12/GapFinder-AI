@@ -92,17 +92,17 @@ venv\Scripts\activate
 # macOS / Linux
 source venv/bin/activate
 
-pip install -r requirements.txt
+pip install -r api/requirements.txt
 cp .env.example .env      # Windows: copy .env.example .env
 ```
 
 Edit `.env` and set `GEMINI_API_KEY`, then start the API:
 
 ```bash
-python app.py
+python api/app.py
 ```
 
-The API listens on `http://localhost:5000`. It creates `gapfinder.db` and `uploads/` on first run; both are local runtime data and are ignored by Git.
+The API listens on `http://localhost:5000`. It creates `api/gapfinder.db` and `api/uploads/` on first run; both are local runtime data and are ignored by Git.
 
 ### 2. Run the web app
 
@@ -125,6 +125,20 @@ After completing the one-time setup above:
 
 Or double-click `scripts\start.bat`. Both servers start together; closing the web server stops the API.
 
+### Deploy to Vercel
+
+The repository uses Vercel Services: the Vite app is served from the project root and the Flask API runs from `api/`. Requests to `/api/*` go to the backend; everything else goes to the frontend.
+
+Set these environment variables on the Vercel project (Production, Preview, and Development as needed):
+
+- `DATABASE_URL` — Postgres connection string from Neon, Supabase, or Vercel Marketplace
+- `SECRET_KEY` — a long random string (must stay stable across deployments)
+- `GEMINI_API_KEY` — Google Gemini API key
+- `CORS_ORIGINS` — your Vercel domain, e.g. `https://gapfinder-ai.vercel.app`
+- `ENABLE_DEMO_USER=false` — do not create the public demo account in production
+
+Deploy with `npx vercel --prod`, or connect the GitHub repository in the Vercel dashboard for automatic deploys on every push.
+
 ### Demo account
 
 For local development, a public demo account is created on startup:
@@ -142,6 +156,7 @@ Set `ENABLE_DEMO_USER=false` in `.env` to disable this account in any shared or 
 | --- | --- | --- |
 | `GEMINI_API_KEY` | For AI features | Google Gemini API key. The local TF-IDF fallback handles retrieval without it, but generation needs it. |
 | `SECRET_KEY` | In production | Flask session signing key. Generate with `python -c "import secrets; print(secrets.token_hex(32))"`. |
+| `DATABASE_URL` | In production | Postgres connection URL. When set, accounts and materials are stored there instead of local SQLite. |
 | `ENABLE_DEMO_USER` | No | Creates the public demo account on startup. Defaults to `true`. |
 | `CORS_ORIGINS` | No | Comma-separated allowed origins for credentialed requests. Defaults to the local Vite dev server. |
 
@@ -185,8 +200,17 @@ All endpoints are prefixed with `/api`. Session authentication is required excep
 
 ```
 .
-|-- app.py                  # Flask entrypoint and API routes
-|-- requirements.txt        # Python dependencies
+|-- api/                    # Flask backend (Vercel service)
+|   |-- app.py              # Entrypoint and API routes
+|   |-- requirements.txt    # Python dependencies
+|   `-- server/
+|       |-- __init__.py
+|       |-- models.py       # SQLAlchemy models
+|       `-- services/
+|           |-- __init__.py
+|           |-- rag_engine.py   # Extraction, chunking, retrieval, generation
+|           |-- quiz_engine.py  # Quiz generation and answer evaluation
+|           `-- gap_analyzer.py # Gap scoring, planning, progress aggregation
 |-- package.json            # Web app dependencies and scripts
 |-- package-lock.json
 |-- vite.config.js          # Dev server and /api proxy
@@ -195,14 +219,6 @@ All endpoints are prefixed with `/api`. Session authentication is required excep
 |-- .gitignore
 |-- LICENSE
 |-- README.md
-|-- server/
-|   |-- __init__.py
-|   |-- models.py           # SQLAlchemy models
-|   `-- services/
-|       |-- __init__.py
-|       |-- rag_engine.py   # Extraction, chunking, storage, retrieval, generation
-|       |-- quiz_engine.py  # Quiz generation and answer evaluation
-|       `-- gap_analyzer.py # Gap scoring, planning, progress aggregation
 |-- src/
 |   |-- main.jsx
 |   |-- App.jsx             # Routes and protected routes
@@ -231,7 +247,7 @@ This repository contains source code and illustrative screenshots only. It conta
 
 1. Fork the repository and create a feature branch.
 2. Keep changes focused and add tests where practical.
-3. Run `python -m py_compile app.py server/*.py server/services/*.py` and `npm run build` before opening a pull request.
+3. Run `python -m py_compile api/app.py api/server/*.py api/server/services/*.py` and `npm run build` before opening a pull request.
 4. Never commit `.env`, uploaded documents, databases, or generated build output.
 
 ## License
