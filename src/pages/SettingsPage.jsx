@@ -107,7 +107,7 @@ export default function SettingsPage() {
 
         <div className="space-y-5">
           <Card className="p-6">
-            <SectionHeader title="Demo workspace" description="For judges and presentations" />
+            <SectionHeader title="Demo workspace" description="Explore the app with sample data" />
             <div className="rounded-xl border border-indigo-200 bg-gradient-to-br from-indigo-50 to-white p-4">
               <div className="flex items-center gap-2 text-xs font-bold text-indigo-800"><Sparkles className="h-4 w-4" /> Sample dataset loaded</div>
               <p className="mt-1.5 text-[11px] leading-relaxed text-indigo-800/80">

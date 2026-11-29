@@ -26,8 +26,8 @@ export const setDemoMode = (enabled) => {
   }
 };
 
-// Every request transparently resolves against the local demo dataset when the
-// judge/demo session is active, so the whole product works without the API.
+// Every request transparently resolves against the local demo dataset when
+// demo mode is active, so the whole product works without the API.
 const route = (live, demo, ...args) => (isDemoMode() ? demo(...args) : live(...args));
 
 export const login = (username, password) => route(
@@ -43,8 +43,7 @@ export const register = (payload) => route(
   payload,
 );
 
-// Paused in the UI: kept so OTP registration can be restored without rewiring
-// the backend or demo adapter.
+// Kept for a future two-step sign-up flow; not exposed in the current UI.
 export const registerStart = (payload) => route(
   () => api.post('/auth/register/start', payload),
   demoApi.registerStart,

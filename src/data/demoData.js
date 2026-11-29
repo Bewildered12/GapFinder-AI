@@ -1,4 +1,4 @@
-// Realistic, presentation-ready demo data for hackathon judges.
+// Sample data for exploring the app without an account or API key.
 // The student is preparing for an Electronics & Communication Engineering final exam.
 
 export const DEMO_USER = {

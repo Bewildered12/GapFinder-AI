@@ -2,7 +2,7 @@
 
 <!-- What changed, and why? Keep it short. -->
 
-Closes #
+Closes #<issue number> (remove if not applicable)
 
 ## Type of change
 

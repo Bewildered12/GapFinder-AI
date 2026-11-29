@@ -28,16 +28,16 @@ cp .env.example .env   # Windows: copy .env.example .env
 python api/app.py
 ```
 
-Set `GEMINI_API_KEY` in `.env`. AI generation needs the key; local TF-IDF retrieval does not. OTP verification is paused in the UI, but the endpoints can still be tested by setting `ALLOW_DEV_OTP=true` locally. For Google sign-in, set `GOOGLE_CLIENT_ID` on the API and `VITE_GOOGLE_CLIENT_ID` for the frontend build with the same OAuth client ID; see [Google sign-in](docs/GOOGLE_SIGNIN.md). On Windows you can also run `.\scripts\start.ps1` or double-click `scripts\start.bat` to start both servers together.
+Set `GEMINI_API_KEY` in `.env`, replace the placeholder `SECRET_KEY` with a random value, and set `CORS_ORIGINS` for your frontend origin. AI generation needs the Gemini key; local TF-IDF retrieval does not. For Google sign-in, set `GOOGLE_CLIENT_ID` on the API and `VITE_GOOGLE_CLIENT_ID` for the frontend build with the same OAuth client ID. On Windows you can also run `.\scripts\start.ps1` or double-click `scripts\start.bat` to start both servers together.
 
 ## UI conventions
 
-- Define colours, fonts, and status semantics once in `src/index.css`; avoid one-off hex values in page components.
+- Define colors, fonts, and status semantics once in `src/index.css`; avoid one-off hex values in page components.
 - Use `Card`, `PageHeader`, `SectionHeader`, `StatusBadge`, `ProgressBar`, and the state components from `src/components/ui.jsx`.
 - Keep the shell in `Layout.jsx`; new protected screens should appear in both `navGroups` and `pageTitles`.
 - Route every data call through `src/api.js` so demo and live modes stay symmetrical.
 - Include loading, empty, error, and success states in the same change as the feature.
-- Check desktop, tablet, and mobile widths before opening a PR. The [UI design system](docs/UI.md) documents the tokens and patterns.
+- Check desktop, tablet, and mobile widths before opening a PR. Tokens and shared patterns live in `src/index.css` and `src/components/ui.jsx`.
 
 ## Before opening a pull request
 

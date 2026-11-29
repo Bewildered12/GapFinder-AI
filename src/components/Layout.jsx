@@ -21,6 +21,7 @@ import {
   X,
 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
+import FloatingAssistant from './FloatingAssistant';
 import { Logo, StatusBadge } from './ui';
 import { notifications, searchItems } from '../data/demoData';
 
@@ -370,6 +371,9 @@ export default function Layout() {
           </div>
         </div>
       )}
+
+      {/* Floating AI study assistant */}
+      <FloatingAssistant hidden={mobileOpen} />
     </div>
   );
 }

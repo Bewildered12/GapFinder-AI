@@ -154,7 +154,7 @@ def duplicate_user_field(name, username, email, phone, exclude_id=None):
 
 @app.route("/api/auth/register", methods=["POST"])
 def register():
-    """Direct sign-up. OTP verification is available but paused in the UI."""
+    """Direct sign-up: create the account and start a session."""
     data = request.get_json(silent=True) or {}
     name = str(data.get("name") or "").strip()
     username = str(data.get("username") or "").strip()
@@ -967,7 +967,7 @@ def health():
 
 @app.route("/api/rag-info", methods=["GET"])
 def rag_info():
-    """Explain how RAG is used in the system — for judges/reviewers."""
+    """Describe how retrieval-augmented generation is used in the app."""
     return jsonify({
         "rag_architecture": {
             "retrieval": {
