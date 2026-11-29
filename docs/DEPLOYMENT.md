@@ -35,7 +35,7 @@ With `DATABASE_URL` set, the API persists accounts and materials in Postgres and
 ## Notes and limitations
 
 - Serverless filesystems are ephemeral. Do not rely on files written to `api/uploads/` for retrieval in production; source text lives in Postgres.
-- Uploads are capped at 50 MB.
+- Uploads are capped at 10 MB. Accepted formats are PDF, DOCX, PPTX, TXT, MD, PNG, and JPG/JPEG; PNG/JPEG transcription requires `GEMINI_API_KEY`.
 - Session cookies are `HttpOnly`, `SameSite=Lax`, and `Secure` on Vercel.
 - The `/api/rag-info` endpoint describes the deployed retrieval/generation architecture.
 

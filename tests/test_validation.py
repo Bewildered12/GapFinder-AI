@@ -1,4 +1,11 @@
-from server.validation import bounded_float, bounded_int, clean_answers
+from server.validation import (
+    ALLOWED_EXTENSIONS,
+    MAX_UPLOAD_BYTES,
+    allowed_file,
+    bounded_float,
+    bounded_int,
+    clean_answers,
+)
 
 
 def test_bounded_int_uses_default_and_rejects_out_of_range():
@@ -25,3 +32,31 @@ def test_clean_answers_rejects_invalid_payloads():
     assert clean_answers({"abc": "A"}) is None
     assert clean_answers({"1": "E"}) is None
     assert clean_answers({"1": 1}) is None
+
+
+def test_upload_policy_allows_the_requested_formats():
+    assert ALLOWED_EXTENSIONS == {
+        "pdf", "docx", "txt", "md", "png", "jpg", "jpeg", "pptx"
+    }
+    for filename in [
+        "syllabus.PDF",
+        "notes.docx",
+        "notes.txt",
+        "notes.md",
+        "slide.png",
+        "photo.JPEG",
+        "photo.jpg",
+        "lecture.pptx",
+    ]:
+        assert allowed_file(filename), filename
+
+
+def test_upload_policy_rejects_unknown_or_missing_extensions():
+    assert not allowed_file("notes.doc")
+    assert not allowed_file("archive.zip")
+    assert not allowed_file("README")
+    assert not allowed_file("")
+
+
+def test_upload_limit_is_ten_megabytes():
+    assert MAX_UPLOAD_BYTES == 10 * 1024 * 1024

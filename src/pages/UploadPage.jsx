@@ -41,6 +41,21 @@ const TYPES = [
 
 const typeMeta = Object.fromEntries(TYPES.map((type) => [type.value, type]));
 
+const ACCEPTED_EXTENSIONS = ['pdf', 'docx', 'txt', 'md', 'png', 'jpg', 'jpeg', 'pptx'];
+const UPLOAD_ACCEPT = ACCEPTED_EXTENSIONS.map((ext) => `.${ext}`).join(',');
+const UPLOAD_FORMAT_LABEL = 'PDF, DOCX, TXT, MD, PNG, JPG/JPEG, PPTX';
+const MAX_UPLOAD_BYTES = 10 * 1024 * 1024;
+
+const getUploadError = (candidate) => {
+  if (!candidate) return 'Choose a file to upload.';
+  const extension = candidate.name?.split('.').pop()?.toLowerCase();
+  if (!extension || !ACCEPTED_EXTENSIONS.includes(extension)) {
+    return `Unsupported file type. Use ${UPLOAD_FORMAT_LABEL}.`;
+  }
+  if (candidate.size > MAX_UPLOAD_BYTES) return 'File is larger than 10 MB.';
+  return null;
+};
+
 export default function UploadPage() {
   const navigate = useNavigate();
   const inputRef = useRef(null);
@@ -69,9 +84,29 @@ export default function UploadPage() {
     return () => clearTimeout(timer);
   }, [materials]);
 
+  const selectFile = (candidate) => {
+    if (!candidate) {
+      setFile(null);
+      return;
+    }
+    const error = getUploadError(candidate);
+    if (error) {
+      setFile(null);
+      if (inputRef.current) inputRef.current.value = '';
+      setToast({ tone: 'error', message: error });
+      return;
+    }
+    setFile(candidate);
+  };
+
   const handleUpload = async (event) => {
     event?.preventDefault();
     if (!file || uploading) return;
+    const error = getUploadError(file);
+    if (error) {
+      setToast({ tone: 'error', message: error });
+      return;
+    }
     setUploading(true);
     try {
       await uploadMaterial(file, type);
@@ -80,7 +115,7 @@ export default function UploadPage() {
       setToast({ tone: 'success', message: 'Upload started. Text extraction is running in the background.' });
       load();
     } catch (err) {
-      setToast({ tone: 'error', message: err.response?.data?.error || 'Upload failed. Try a PDF, TXT or MD file.' });
+      setToast({ tone: 'error', message: err.response?.data?.error || err.message || 'Upload failed. Try a supported file under 10 MB.' });
     } finally {
       setUploading(false);
     }
@@ -148,7 +183,7 @@ export default function UploadPage() {
 
       <div className="grid gap-6 xl:grid-cols-[1.05fr_1fr]">
         <Card className="p-6">
-          <SectionHeader title="Add a new source" description="PDF, TXT or MD · up to 50 MB" />
+          <SectionHeader title="Add a new source" description={`${UPLOAD_FORMAT_LABEL} · up to 10 MB`} />
           <div className="mb-5 grid grid-cols-2 gap-2 sm:grid-cols-4">
             {TYPES.map((option) => (
               <button
@@ -171,7 +206,7 @@ export default function UploadPage() {
               onDrop={(event) => {
                 event.preventDefault();
                 setDragOver(false);
-                if (event.dataTransfer.files?.[0]) setFile(event.dataTransfer.files[0]);
+                if (event.dataTransfer.files?.[0]) selectFile(event.dataTransfer.files[0]);
               }}
               className={`relative flex flex-col items-center justify-center rounded-2xl border-2 border-dashed px-5 py-10 text-center transition ${dragOver ? 'border-indigo-400 bg-indigo-50/60' : file ? 'border-emerald-300 bg-emerald-50/30' : 'border-slate-300 bg-slate-50/40 hover:border-indigo-300'}`}
             >
@@ -179,8 +214,8 @@ export default function UploadPage() {
                 ref={inputRef}
                 id="material-file"
                 type="file"
-                accept=".pdf,.txt,.md"
-                onChange={(event) => setFile(event.target.files?.[0] || null)}
+                accept={UPLOAD_ACCEPT}
+                onChange={(event) => selectFile(event.target.files?.[0] || null)}
                 className="hidden"
               />
               {file ? (
@@ -197,7 +232,7 @@ export default function UploadPage() {
                   <div className="mb-3 grid h-12 w-12 place-items-center rounded-2xl bg-white text-indigo-600 shadow-sm ring-1 ring-slate-200"><CloudUpload className="h-5 w-5" /></div>
                   <p className="text-sm font-semibold text-ink">Drop your file here</p>
                   <p className="mt-1 text-xs text-muted">or <label htmlFor="material-file" className="cursor-pointer font-semibold text-indigo-600 hover:text-indigo-800">browse your computer</label></p>
-                  <p className="mt-4 flex items-center gap-1.5 text-[10px] text-slate-400"><Info className="h-3 w-3" /> Text is extracted locally and indexed for retrieval</p>
+                  <p className="mt-4 flex items-center gap-1.5 text-[10px] text-slate-400"><Info className="h-3 w-3" /> Text is extracted and indexed; images are transcribed with Gemini</p>
                 </>
               )}
             </div>

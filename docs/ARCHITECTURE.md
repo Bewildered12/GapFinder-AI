@@ -15,7 +15,7 @@ flowchart LR
 
 ## Retrieval
 
-1. **Extract** text from PDFs with pdfplumber, falling back to pypdf. Text and Markdown files are read directly. Page markers are preserved.
+1. **Extract** text by format: PDFs with pdfplumber (falling back to pypdf), DOCX with python-docx, PPTX with python-pptx (slide numbers become page markers), text/Markdown directly, and PNG/JPEG images with Gemini Vision. Page markers are preserved.
 2. **Chunk** the text into ~800-character paragraphs with 150 characters of overlap. Each chunk carries `filename`, `page`, and `section` metadata.
 3. **Store** the full text and chunks:
    - With `DATABASE_URL` set, `Material` rows in Postgres are the source of truth and chunks are rebuilt on demand.

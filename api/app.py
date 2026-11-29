@@ -27,6 +27,9 @@ from server.services import rag_engine, quiz_engine, gap_analyzer
 from server.validation import (
     MATERIAL_TYPES,
     MAX_QUERY_LENGTH,
+    MAX_UPLOAD_BYTES,
+    UPLOAD_FORMATS_LABEL,
+    allowed_file,
     bounded_float,
     bounded_int,
     clean_answers,
@@ -60,7 +63,7 @@ else:
     )
 
 app.config["SQLALCHEMY_TRACK_MODIFICATIONS"] = False
-app.config["MAX_CONTENT_LENGTH"] = 50 * 1024 * 1024  # 50 MB max upload
+app.config["MAX_CONTENT_LENGTH"] = MAX_UPLOAD_BYTES
 app.config["UPLOAD_FOLDER"] = os.path.join(_data_dir, "uploads")
 
 _allowed_origins = os.environ.get(
@@ -75,11 +78,10 @@ db.init_app(app)
 
 os.makedirs(app.config["UPLOAD_FOLDER"], exist_ok=True)
 
-ALLOWED_EXTENSIONS = {"pdf", "txt", "md"}
-
-
-def allowed_file(filename):
-    return "." in filename and filename.rsplit(".", 1)[1].lower() in ALLOWED_EXTENSIONS
+@app.errorhandler(413)
+def upload_too_large(_error):
+    limit_mb = MAX_UPLOAD_BYTES // (1024 * 1024)
+    return jsonify({"error": f"File too large. Maximum upload size is {limit_mb} MB."}), 413
 
 
 # ---------------------------------------------------------------------------
@@ -208,22 +210,26 @@ def upload_material():
         return jsonify({"error": "material_type must be syllabus, notes, or past_paper"}), 400
 
     if not allowed_file(file.filename):
-        return jsonify({"error": "Only PDF, TXT, and MD files are allowed"}), 400
+        return jsonify({"error": f"Allowed file types: {UPLOAD_FORMATS_LABEL}"}), 400
 
     filename = secure_filename(file.filename)
     filepath = os.path.join(app.config["UPLOAD_FOLDER"], f"{user.id}_{filename}")
     file.save(filepath)
 
     # Extract text
-    if filename.lower().endswith(".pdf"):
-        content_text = rag_engine.extract_text_from_pdf(filepath)
-    else:
-        with open(filepath, "r", encoding="utf-8", errors="ignore") as f:
-            content_text = f.read()
-
-    if not content_text.strip():
+    try:
+        content_text = rag_engine.extract_text(filepath, filename)
+    except (ValueError, RuntimeError) as exc:
         os.remove(filepath)
-        return jsonify({"error": "Could not extract text from file"}), 400
+        return jsonify({"error": str(exc)}), 400
+    except Exception:
+        os.remove(filepath)
+        app.logger.exception("Failed to extract text from %s", filename)
+        return jsonify({"error": f"Could not read {filename}. The file may be corrupt."}), 400
+
+    if not content_text or not content_text.strip():
+        os.remove(filepath)
+        return jsonify({"error": "Could not extract readable text from this file"}), 400
 
     # Chunk and store in vector DB
     chunks = rag_engine.chunk_text(content_text, filename)

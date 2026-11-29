@@ -37,14 +37,14 @@ Upload material -> Build topic map -> Diagnostic quiz -> Gap report -> Revision 
 
 | | |
 | --- | --- |
-| **Input** | PDF, TXT, and MD files labelled as syllabus, notes, or past paper |
+| **Input** | PDF, DOCX, PPTX, TXT, MD, PNG, and JPG/JPEG files up to 10 MB |
 | **Output** | Topic map, diagnostic quiz, gap report, revision plan, and cited explanations |
 | **Grounding** | TF-IDF retrieval over the student's own material; Gemini receives only retrieved chunks |
 | **Hosting** | Vite frontend and Flask API on Vercel, with Postgres in production |
 
 ## Features
 
-- **Material upload** for PDF, TXT, and MD files, categorized as syllabus, notes, or past paper.
+- **Material upload** for PDF, DOCX, PPTX, TXT, MD, PNG, and JPG/JPEG files up to 10 MB, categorized as syllabus, notes, or past paper.
 - **Automatic topic map** extracted from an uploaded syllabus.
 - **Grounded diagnostic quizzes** with multiple-choice questions generated from retrieved source chunks.
 - **Gap report** classifying topics as weak, medium, or strong, with exam-frequency weighting.
@@ -85,7 +85,7 @@ Retrieval and generation are deliberately separated: the model never queries the
 | Backend | Python, Flask, Flask-CORS, Flask-SQLAlchemy |
 | Databases | Postgres in production, SQLite for local development; TF-IDF retrieval over stored material text |
 | AI | Google Gemini 3.5 Flash Lite via `google-genai` |
-| Document parsing | pdfplumber and pypdf |
+| Document parsing | pdfplumber, pypdf, python-docx, python-pptx, and Gemini Vision for image transcription |
 | Hosting | Vercel Services — Vite frontend at the root, Flask API in `api/` |
 | CI | GitHub Actions — frontend build, Python syntax check, backend tests |
 

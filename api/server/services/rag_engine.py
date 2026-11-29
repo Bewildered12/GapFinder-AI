@@ -1,7 +1,7 @@
 """
 RAG Engine for GapFinder AI.
 
-Handles PDF extraction, text chunking, retrieval, and grounded generation.
+Handles document/image text extraction, chunking, retrieval, and grounded generation.
 
 RETRIEVAL vs GENERATION boundary:
 - RETRIEVAL: TF-IDF similarity search over chunks rebuilt from the student's
@@ -26,7 +26,11 @@ try:
 except ImportError:
     pdfplumber = None
 
+from docx import Document
+from pptx import Presentation
+
 from google import genai
+from google.genai import types
 
 # ---------------------------------------------------------------------------
 # Configuration
@@ -37,6 +41,16 @@ LOCAL_STORE_DIR = os.environ.get("RAG_STORE_DIR") or os.path.join(
 CHUNK_SIZE = 800  # characters per chunk
 CHUNK_OVERLAP = 150
 GEMINI_MODEL = os.environ.get("GEMINI_MODEL", "gemini-3.5-flash-lite")
+IMAGE_MIME_TYPES = {
+    ".png": "image/png",
+    ".jpg": "image/jpeg",
+    ".jpeg": "image/jpeg",
+}
+IMAGE_SIGNATURES = {
+    ".png": b"\x89PNG\r\n\x1a\n",
+    ".jpg": b"\xff\xd8\xff",
+    ".jpeg": b"\xff\xd8\xff",
+}
 
 # Serverless filesystems are ephemeral, so hosted deployments retrieve directly
 # from the rows already stored in Postgres instead of a local cache.
@@ -101,6 +115,76 @@ def extract_text_from_pdf(file_path: str) -> str:
         if text.strip():
             pages.append(f"[Page {i+1}]\n{text}")
     return "\n\n".join(pages)
+
+
+def extract_text_from_docx(file_path: str) -> str:
+    """Extract paragraphs and table cells from a Word .docx document."""
+    document = Document(file_path)
+    parts = [paragraph.text.strip() for paragraph in document.paragraphs if paragraph.text.strip()]
+    for table in document.tables:
+        for row in table.rows:
+            cells = [cell.text.strip() for cell in row.cells]
+            if any(cells):
+                parts.append(" | ".join(cells))
+    return "\n\n".join(parts)
+
+
+def extract_text_from_pptx(file_path: str) -> str:
+    """Extract text from slides, using page markers for slide numbers."""
+    presentation = Presentation(file_path)
+    slides = []
+    for number, slide in enumerate(presentation.slides, start=1):
+        texts = []
+        for shape in slide.shapes:
+            if not shape.has_text_frame:
+                continue
+            text = shape.text_frame.text.strip()
+            if text:
+                texts.append(text)
+        if texts:
+            slides.append(f"[Page {number}]\n" + "\n".join(texts))
+    return "\n\n".join(slides)
+
+
+def extract_text_from_image(file_path: str, filename: str) -> str:
+    """Transcribe visible text from PNG/JPEG images with Gemini Vision."""
+    extension = os.path.splitext(filename)[1].lower()
+    mime_type = IMAGE_MIME_TYPES.get(extension)
+    if mime_type is None:
+        raise ValueError("Only PNG and JPG/JPEG images are supported")
+
+    with open(file_path, "rb") as image_file:
+        image_data = image_file.read()
+    if not image_data.startswith(IMAGE_SIGNATURES[extension]):
+        raise ValueError(f"{filename} is not a valid PNG or JPEG image")
+
+    client = _get_genai_client()
+    image_part = types.Part.from_bytes(data=image_data, mime_type=mime_type)
+    response = client.models.generate_content(
+        model=GEMINI_MODEL,
+        contents=[
+            "Transcribe all visible text from this image. Preserve headings, lists, and reading order. "
+            "Return only the transcribed text. If the image has no readable text, return an empty string.",
+            image_part,
+        ],
+    )
+    return (response.text or "").strip()
+
+
+def extract_text(file_path: str, filename: str) -> str:
+    """Dispatch text extraction based on the upload's extension."""
+    extension = os.path.splitext(filename)[1].lower()
+    if extension == ".pdf":
+        return extract_text_from_pdf(file_path)
+    if extension == ".docx":
+        return extract_text_from_docx(file_path)
+    if extension == ".pptx":
+        return extract_text_from_pptx(file_path)
+    if extension in IMAGE_MIME_TYPES:
+        return extract_text_from_image(file_path, filename)
+
+    with open(file_path, "r", encoding="utf-8", errors="ignore") as text_file:
+        return text_file.read()
 
 
 # ---------------------------------------------------------------------------

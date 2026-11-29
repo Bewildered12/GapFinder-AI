@@ -4,6 +4,26 @@ MATERIAL_TYPES = {"syllabus", "notes", "past_paper"}
 ANSWER_CHOICES = {"A", "B", "C", "D"}
 MAX_QUERY_LENGTH = 1000
 
+MAX_UPLOAD_BYTES = 10 * 1024 * 1024
+ALLOWED_EXTENSIONS = {
+    "pdf",
+    "docx",
+    "txt",
+    "md",
+    "png",
+    "jpg",
+    "jpeg",
+    "pptx",
+}
+UPLOAD_FORMATS_LABEL = "PDF, DOCX, TXT, MD, PNG, JPG/JPEG, and PPTX"
+
+
+def allowed_file(filename):
+    """Return True when the filename has an accepted upload extension."""
+    if not filename or "." not in filename:
+        return False
+    return filename.rsplit(".", 1)[1].lower() in ALLOWED_EXTENSIONS
+
 
 def bounded_int(value, default, minimum, maximum):
     """Return an int in [minimum, maximum], or None when the input is invalid."""

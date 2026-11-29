@@ -17,7 +17,7 @@ Authentication uses an HTTP-only session cookie. Send credentials with requests 
 
 | Method | Endpoint | Description |
 | --- | --- | --- |
-| `POST` | `/materials/upload` | Multipart upload of a PDF, TXT, or MD file with `material_type` |
+| `POST` | `/materials/upload` | Multipart upload up to 10 MB with `material_type`; accepts PDF, DOCX, PPTX, TXT, MD, PNG, and JPG/JPEG |
 | `GET` | `/materials` | List the signed-in user's uploads |
 | `DELETE` | `/materials/<id>` | Delete one upload |
 | `GET` | `/topic-map` | Get topics and subtopics |

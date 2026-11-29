@@ -122,3 +122,64 @@ def test_missing_api_key_is_reported(monkeypatch):
         assert "GEMINI_API_KEY" in str(exc)
     else:
         raise AssertionError("Expected RuntimeError when the API key is missing")
+
+
+def test_extract_text_reads_docx_and_pptx(tmp_path):
+    from docx import Document
+    from pptx import Presentation
+    from pptx.util import Inches
+
+    docx_path = tmp_path / "syllabus.docx"
+    document = Document()
+    document.add_paragraph("Chapter 1: Algebra")
+    table = document.add_table(rows=1, cols=2)
+    table.cell(0, 0).text = "Topic"
+    table.cell(0, 1).text = "Weightage"
+    document.save(str(docx_path))
+
+    docx_text = rag_engine.extract_text(str(docx_path), "syllabus.docx")
+    assert "Chapter 1: Algebra" in docx_text
+    assert "Topic | Weightage" in docx_text
+
+    pptx_path = tmp_path / "lecture.pptx"
+    presentation = Presentation()
+    slide = presentation.slides.add_slide(presentation.slide_layouts[6])
+    textbox = slide.shapes.add_textbox(Inches(1), Inches(1), Inches(4), Inches(1))
+    textbox.text_frame.text = "Photosynthesis converts sunlight"
+    presentation.save(str(pptx_path))
+
+    pptx_text = rag_engine.extract_text(str(pptx_path), "lecture.pptx")
+    assert "[Page 1]" in pptx_text
+    assert "Photosynthesis converts sunlight" in pptx_text
+
+
+def test_image_extraction_uses_gemini_vision(monkeypatch, tmp_path):
+    captured = {}
+
+    class FakeModels:
+        def generate_content(self, *, model, contents):
+            captured.update(model=model, contents=contents)
+            return SimpleNamespace(text="Chapter 1: Algebra")
+
+    monkeypatch.setattr(rag_engine, "_genai_client", SimpleNamespace(models=FakeModels()))
+    image_path = tmp_path / "page.png"
+    image_path.write_bytes(b"\x89PNG\r\n\x1a\n" + b"fake image bytes")
+
+    text = rag_engine.extract_text(str(image_path), "page.png")
+
+    assert text == "Chapter 1: Algebra"
+    assert captured["model"] == rag_engine.GEMINI_MODEL
+    assert "Transcribe all visible text" in captured["contents"][0]
+    assert isinstance(captured["contents"][1], rag_engine.types.Part)
+
+
+def test_image_extraction_rejects_invalid_image_bytes(tmp_path):
+    image_path = tmp_path / "fake.png"
+    image_path.write_bytes(b"not an image")
+
+    try:
+        rag_engine.extract_text(str(image_path), "fake.png")
+    except ValueError as exc:
+        assert "not a valid PNG or JPEG" in str(exc)
+    else:
+        raise AssertionError("Expected ValueError for invalid image bytes")
