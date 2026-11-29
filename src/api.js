@@ -107,8 +107,15 @@ export const deleteMaterial = (id) => route(
 // topic map UI renders the same nested tree the demo adapter provides. Convert
 // the live payload once here so both modes give pages an identical shape.
 const normaliseTopicTree = (topics) => {
-  const rows = Array.isArray(topics) ? topics : [];
-  const parentNames = new Set(rows.map((row) => row?.topic_name));
+  const rows = Array.isArray(topics) ? topics.filter(Boolean) : [];
+  if (!rows.length) return [];
+
+  // Already tree-shaped data (demo/local or future API shape).
+  const looksFlat = rows.some((row) => row.topic_name || row.parent_topic);
+  const looksTree = rows.some((row) => row.name && (row.children || row.kind));
+  if (!looksFlat && looksTree) return rows;
+
+  const parentNames = new Set(rows.map((row) => row?.topic_name).filter(Boolean));
   const childrenByParent = new Map();
 
   rows.forEach((row) => {
@@ -119,11 +126,12 @@ const normaliseTopicTree = (topics) => {
 
   // Guard against self-references and cycles in AI-generated topic names.
   const toNode = (row, kind, ancestors = new Set()) => {
-    const name = row.topic_name;
-    const branch = new Set(ancestors).add(name);
+    const name = row.topic_name || row.name || 'Untitled topic';
+    const branch = new Set(ancestors);
+    branch.add(name);
     return {
       id: row.id ?? `${name}-${kind}`,
-      name: name ?? 'Untitled topic',
+      name,
       kind,
       description: row.description,
       reason: row.reason ?? row.description,
@@ -132,14 +140,14 @@ const normaliseTopicTree = (topics) => {
       examFrequency: row.exam_frequency ?? row.examFrequency ?? 0,
       importance: row.importance,
       children: (childrenByParent.get(name) || [])
-        .filter((child) => !branch.has(child.topic_name))
+        .filter((child) => child?.topic_name && !branch.has(child.topic_name))
         .map((child) => toNode(child, 'subtopic', branch)),
     };
   };
 
   // Orphaned rows still need to be visible rather than silently dropped.
   const roots = rows.filter(
-    (row) => !row.parent_topic || !parentNames.has(row.parent_topic) || row.parent_topic === row.topic_name,
+    (row) => !row?.parent_topic || !parentNames.has(row.parent_topic) || row.parent_topic === row.topic_name,
   );
   if (!roots.length) return [];
 
