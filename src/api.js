@@ -82,7 +82,7 @@ export const uploadMaterial = (file, materialType) => {
   formData.append('file', file);
   formData.append('material_type', materialType);
   return api.post('/materials/upload', formData, {
-    headers: { 'Content-Type': 'multipart/form-data' },
+    headers: { 'Content-Type': undefined },
   });
 };
 
