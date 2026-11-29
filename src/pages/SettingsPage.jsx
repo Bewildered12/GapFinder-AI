@@ -8,6 +8,7 @@ import {
   Database,
   GraduationCap,
   Info,
+  KeyRound,
   LogOut,
   Phone,
   RefreshCw,
@@ -16,17 +17,21 @@ import {
   Target,
   Trash2,
 } from 'lucide-react';
+import { joinClass } from '../api';
 import { useAuth } from '../contexts/AuthContext';
 import { Card, Modal, PageHeader, SectionHeader, StatusBadge, Toast } from '../components/ui';
 import { DEMO_USER, SUBJECTS } from '../data/demoData';
 
 export default function SettingsPage() {
   const { user, demo, resetDemo, logout, updateProfile, deleteAccount } = useAuth();
+  const isTeacher = user?.role === 'teacher';
   const navigate = useNavigate();
   const [toast, setToast] = useState(null);
   const [preferences, setPreferences] = useState({ reminders: true, citations: true, compact: false });
   const [phone, setPhone] = useState(user?.phone || '');
   const [savingPhone, setSavingPhone] = useState(false);
+  const [classCode, setClassCode] = useState('');
+  const [joiningClass, setJoiningClass] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [confirmText, setConfirmText] = useState('');
   const [deleting, setDeleting] = useState(false);
@@ -51,6 +56,21 @@ export default function SettingsPage() {
       setToast({ tone: 'error', message: err.response?.data?.error || err.message || 'Could not save your mobile number.' });
     } finally {
       setSavingPhone(false);
+    }
+  };
+
+  const handleJoinClass = async (event) => {
+    event.preventDefault();
+    if (!classCode.trim()) return;
+    setJoiningClass(true);
+    try {
+      const res = await joinClass(classCode.trim());
+      setToast({ tone: 'success', message: `Joined ${res.data.classroom?.name || 'the class'}. Your teacher now sees anonymous class gaps.` });
+      setClassCode('');
+    } catch (err) {
+      setToast({ tone: 'error', message: err.response?.data?.error || err.message || 'Could not join that class.' });
+    } finally {
+      setJoiningClass(false);
     }
   };
 
@@ -91,12 +111,19 @@ export default function SettingsPage() {
 
   return (
     <div>
-      <PageHeader kicker="Workspace preferences" title="Settings" subtitle="Manage your profile and learning preferences." />
+      <PageHeader
+        kicker="Workspace preferences"
+        title="Settings"
+        subtitle={isTeacher ? 'Manage your teacher profile and account.' : 'Manage your profile and learning preferences.'}
+      />
 
       <div className="grid gap-5 lg:grid-cols-[1.4fr_1fr]">
         <div className="space-y-5">
           <Card className="p-6">
-            <SectionHeader title="Student profile" description={demo ? 'Your demo academic profile' : 'Your account profile'} />
+            <SectionHeader
+              title={isTeacher ? 'Teacher profile' : 'Student profile'}
+              description={isTeacher ? 'Your account details' : (demo ? 'Your demo academic profile' : 'Your account profile')}
+            />
             <div className="flex flex-wrap items-center gap-4 rounded-xl border border-slate-100 bg-slate-50/60 p-4">
               <div className="grid h-14 w-14 place-items-center rounded-2xl bg-gradient-to-br from-indigo-500 to-violet-500 text-lg font-bold text-white shadow-md">
                 {user?.initials || user?.username?.[0]?.toUpperCase() || 'S'}
@@ -105,7 +132,9 @@ export default function SettingsPage() {
                 <p className="text-base font-bold text-ink">{user?.name || user?.username || 'Student'}</p>
                 <p className="text-xs text-muted">{user?.email || 'No email on file'}</p>
                 <div className="mt-2 flex flex-wrap gap-2">
-                  {demo ? (
+                  {isTeacher ? (
+                    <span className="gf-badge-indigo"><GraduationCap className="h-3 w-3" /> Teacher account</span>
+                  ) : demo ? (
                     <>
                       <span className="gf-badge-indigo"><GraduationCap className="h-3 w-3" /> {DEMO_USER.program}</span>
                       <span className="gf-badge-neutral">{DEMO_USER.semester}</span>
@@ -117,7 +146,7 @@ export default function SettingsPage() {
                 </div>
               </div>
             </div>
-            {demo && (
+            {demo && !isTeacher && (
               <div className="mt-4 grid gap-3 sm:grid-cols-2">
                 {[
                   { label: 'Target examination', value: DEMO_USER.exam },
@@ -170,6 +199,36 @@ export default function SettingsPage() {
             </p>
           </Card>
 
+          {!isTeacher && (
+            <Card className="p-6">
+              <SectionHeader title="Join a class" description="Enter the code shared by your teacher" />
+              <form onSubmit={handleJoinClass} className="mt-4 flex flex-col gap-3 sm:flex-row sm:items-end">
+                <div className="min-w-0 flex-1">
+                  <label className="gf-label" htmlFor="class-code">Class code</label>
+                  <div className="relative">
+                    <KeyRound className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                    <input
+                      id="class-code"
+                      className="gf-input !pl-10 uppercase"
+                      value={classCode}
+                      onChange={(event) => setClassCode(event.target.value.toUpperCase())}
+                      placeholder="e.g. ECE6A2"
+                      maxLength={12}
+                      autoComplete="off"
+                    />
+                  </div>
+                </div>
+                <button type="submit" disabled={joiningClass || !classCode.trim()} className="gf-btn-indigo !py-2.5 text-xs">
+                  {joiningClass ? 'Joining…' : 'Join class'}
+                </button>
+              </form>
+              <p className="mt-2 text-[10px] leading-relaxed text-slate-400">
+                Your teacher sees only class-wide topic averages — never your individual answers.
+              </p>
+            </Card>
+          )}
+
+          {!isTeacher && (
           <Card className="p-6">
             <SectionHeader title="Subjects in your syllabus" description="Used to organise your topic map" />
             <div className="grid gap-2 sm:grid-cols-2">
@@ -186,7 +245,9 @@ export default function SettingsPage() {
               )}
             </div>
           </Card>
+          )}
 
+          {!isTeacher && (
           <Card className="p-6">
             <SectionHeader title="Learning preferences" description="Personalise how GapFinder AI works for you" />
             <div className="divide-y divide-slate-100">
@@ -209,6 +270,7 @@ export default function SettingsPage() {
               ))}
             </div>
           </Card>
+          )}
         </div>
 
         <div className="space-y-5">
@@ -221,11 +283,11 @@ export default function SettingsPage() {
               <div className="flex items-center gap-2 text-xs font-bold text-indigo-800"><Sparkles className="h-4 w-4" /> {demo ? 'Sample dataset loaded' : 'Account active'}</div>
               <p className="mt-1.5 text-[11px] leading-relaxed text-indigo-800/80">
                 {demo
-                  ? '5 sources, 42 syllabus topics, 11 assessed topics, 4 diagnostic attempts and a 5-day revision plan.'
-                  : `Signed in as ${user?.email || user?.username || 'your account'}. Your uploads, quizzes, and plans are stored with this account.`}
+                  ? (isTeacher ? 'Two sample classes are loaded. Open a class gap report to see aggregated weak topics.' : '5 sources, 42 syllabus topics, 11 assessed topics, 4 diagnostic attempts and a 5-day revision plan.')
+                  : (isTeacher ? `Signed in as ${user?.email || user?.username || 'your account'}. Manage classes and view aggregated class reports.` : `Signed in as ${user?.email || user?.username || 'your account'}. Your uploads, quizzes, and plans are stored with this account.`)}
               </p>
             </div>
-            {demo && (
+            {demo && !isTeacher && (
               <button onClick={reset} className="gf-btn-secondary mt-4 w-full !py-2.5 text-xs"><RefreshCw className="h-3.5 w-3.5" /> Reset demo data</button>
             )}
             <button onClick={signOut} className="gf-btn-danger mt-2 w-full !py-2.5 text-xs"><LogOut className="h-3.5 w-3.5" /> {demo ? 'Exit demo workspace' : 'Sign out'}</button>

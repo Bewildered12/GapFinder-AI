@@ -9,12 +9,13 @@ import os
 import json
 import re
 import secrets
+from collections import defaultdict
 from datetime import datetime, timedelta, timezone
 from functools import wraps
 
 from flask import Flask, request, jsonify, session
 from flask_cors import CORS
-from sqlalchemy import func, inspect, text
+from sqlalchemy import func, inspect, or_, text
 from sqlalchemy.exc import IntegrityError
 from werkzeug.security import generate_password_hash, check_password_hash
 from werkzeug.utils import secure_filename
@@ -33,6 +34,8 @@ from server.models import (
     QuizQuestion,
     TopicScore,
     RevisionPlan,
+    Classroom,
+    ClassMembership,
 )
 from server.services import rag_engine, quiz_engine, gap_analyzer
 from server.validation import (
@@ -118,12 +121,35 @@ def current_user():
     return user
 
 
+def teacher_required(f):
+    """Only teacher accounts may create or read class reports."""
+    @wraps(f)
+    def decorated(*args, **kwargs):
+        user = current_user()
+        if not user:
+            return jsonify({"error": "Login required"}), 401
+        if user.role != "teacher":
+            return jsonify({"error": "Teacher account required"}), 403
+        return f(*args, **kwargs)
+    return decorated
+
+
+def owned_classroom(class_id):
+    """Return a classroom only when the signed-in teacher owns it."""
+    user = current_user()
+    classroom = db.session.get(Classroom, class_id)
+    if not classroom or classroom.teacher_id != user.id:
+        return None
+    return classroom
+
+
 # ---------------------------------------------------------------------------
 # Auth Routes
 # ---------------------------------------------------------------------------
 USERNAME_PATTERN = re.compile(r"^[A-Za-z0-9_.-]{3,30}$")
 EMAIL_PATTERN = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 PHONE_PATTERN = re.compile(r"^\+?[0-9][0-9\s()-]{6,20}$")
+VALID_ROLES = {"student", "teacher"}
 DELETION_GRACE_DAYS = 7
 OTP_TTL_SECONDS = 600
 MAX_OTP_ATTEMPTS = 5
@@ -133,6 +159,11 @@ DEV_OTP_VISIBLE = os.environ.get("ALLOW_DEV_OTP", "false").lower() == "true"
 def utc_now():
     """Naive UTC value for portable SQLite/Postgres DateTime comparisons."""
     return datetime.now(timezone.utc).replace(tzinfo=None)
+
+
+def requested_role(data):
+    """Return a validated account role. Unknown values are rejected by callers."""
+    return str(data.get("role") or "student").strip().lower()
 
 
 def duplicate_user_field(name, username, email, phone, exclude_id=None):
@@ -176,6 +207,16 @@ def delete_user_records(user_id):
     """Delete all user-owned rows in FK-safe order."""
     material_ids = [row.id for row in db.session.query(Material.id).filter_by(user_id=user_id).all()]
     attempt_ids = [row.id for row in db.session.query(QuizAttempt.id).filter_by(user_id=user_id).all()]
+    class_ids = [row.id for row in db.session.query(Classroom.id).filter_by(teacher_id=user_id).all()]
+
+    # Class links go first: students lose their memberships and teachers lose
+    # their classes without leaving orphaned rows behind.
+    membership_filters = [ClassMembership.student_id == user_id]
+    if class_ids:
+        membership_filters.append(ClassMembership.classroom_id.in_(class_ids))
+    ClassMembership.query.filter(or_(*membership_filters)).delete(synchronize_session="fetch")
+    if class_ids:
+        Classroom.query.filter(Classroom.id.in_(class_ids)).delete(synchronize_session="fetch")
 
     # Topic scores reference attempts, and topic maps reference materials.
     TopicScore.query.filter_by(user_id=user_id).delete(synchronize_session="fetch")
@@ -275,6 +316,10 @@ def register():
     if full_signup and password != confirm_password:
         return jsonify({"error": "Passwords do not match."}), 400
 
+    role = requested_role(data)
+    if role not in VALID_ROLES:
+        return jsonify({"error": "Choose either a student or teacher account."}), 400
+
     if full_signup:
         conflict = duplicate_user_field(name, username, email, phone)
         if conflict:
@@ -295,6 +340,7 @@ def register():
         phone=phone or None,
         email_verified=False,
         auth_provider="password",
+        role=role,
     )
     db.session.add(user)
     try:
@@ -333,6 +379,9 @@ def register_start():
         return jsonify({"error": "Password must be 8-128 characters."}), 400
     if password != confirm_password:
         return jsonify({"error": "Passwords do not match."}), 400
+    role = requested_role(data)
+    if role not in VALID_ROLES:
+        return jsonify({"error": "Choose either a student or teacher account."}), 400
 
     conflict = duplicate_user_field(name, username, email, phone)
     if conflict:
@@ -346,6 +395,7 @@ def register_start():
         "phone": phone,
         "email": email,
         "password_hash": generate_password_hash(password),
+        "role": role,
     }
     now = utc_now()
     PendingRegistration.query.filter(PendingRegistration.expires_at < now).delete()
@@ -415,6 +465,7 @@ def register_verify():
         phone=payload["phone"],
         email_verified=True,
         auth_provider="password",
+        role=payload.get("role", "student"),
     )
     db.session.add(user)
     db.session.delete(pending)
@@ -1079,6 +1130,170 @@ def get_progress():
 
 
 # ---------------------------------------------------------------------------
+# Teacher Class Reports
+# ---------------------------------------------------------------------------
+# Exclude lookalike characters so codes are easy to read aloud in class.
+CLASS_CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+
+
+def generate_class_code():
+    for _ in range(12):
+        code = "".join(secrets.choice(CLASS_CODE_ALPHABET) for _ in range(6))
+        if not Classroom.query.filter_by(code=code).first():
+            return code
+    raise RuntimeError("Could not generate a unique class code")
+
+
+@app.route("/api/classes", methods=["GET", "POST"])
+@teacher_required
+def classes():
+    """List the teacher's classes or create a new one with a join code."""
+    user = current_user()
+    if request.method == "POST":
+        data = request.get_json(silent=True) or {}
+        name = str(data.get("name") or "").strip()
+        if len(name) < 2 or len(name) > 120:
+            return jsonify({"error": "Class name must be 2-120 characters."}), 400
+        classroom = Classroom(teacher_id=user.id, name=name, code=generate_class_code())
+        db.session.add(classroom)
+        db.session.commit()
+        return jsonify({"classroom": classroom.to_dict()}), 201
+
+    rows = Classroom.query.filter_by(teacher_id=user.id).order_by(Classroom.created_at.desc()).all()
+    counts = {}
+    if rows:
+        class_ids = [row.id for row in rows]
+        counts = {
+            row.classroom_id: row.total
+            for row in db.session.query(
+                ClassMembership.classroom_id,
+                func.count(ClassMembership.id).label("total"),
+            ).filter(ClassMembership.classroom_id.in_(class_ids)).group_by(ClassMembership.classroom_id).all()
+        }
+    return jsonify({"classes": [row.to_dict(student_count=counts.get(row.id, 0)) for row in rows]})
+
+
+@app.route("/api/classes/join", methods=["POST"])
+@login_required
+def join_class():
+    """Join a class with the code shared by the teacher."""
+    user = current_user()
+    if user.role == "teacher":
+        return jsonify({"error": "Use a student account to join a class."}), 403
+    code = str((request.get_json(silent=True) or {}).get("code") or "").strip().upper()
+    if not code:
+        return jsonify({"error": "Enter the class code."}), 400
+
+    classroom = Classroom.query.filter_by(code=code).first()
+    if not classroom:
+        return jsonify({"error": "No class found for that code."}), 404
+    existing = ClassMembership.query.filter_by(classroom_id=classroom.id, student_id=user.id).first()
+    if not existing:
+        db.session.add(ClassMembership(classroom_id=classroom.id, student_id=user.id))
+        db.session.commit()
+    return jsonify({"message": f"Joined {classroom.name}", "classroom": classroom.to_dict()})
+
+
+def build_class_gap_report(classroom):
+    """Aggregate the latest topic score of each member into one class report."""
+    member_ids = [
+        row.student_id
+        for row in ClassMembership.query.filter_by(classroom_id=classroom.id).all()
+    ]
+    student_count = len(member_ids)
+    if not member_ids:
+        return {
+            "classroom": classroom.to_dict(student_count=0),
+            "summary": {
+                "students": 0,
+                "studentsAssessed": 0,
+                "topics": 0,
+                "weakTopics": 0,
+                "averageMastery": 0,
+            },
+            "gap_report": [],
+        }
+
+    # Keep the most recent score per student and topic, so students who take
+    # more quizzes do not outweigh the rest of the class.
+    latest = {}
+    for score in TopicScore.query.filter(
+        TopicScore.user_id.in_(member_ids)
+    ).order_by(TopicScore.recorded_at.asc(), TopicScore.id.asc()).all():
+        latest[(score.user_id, score.topic)] = score
+
+    by_topic = defaultdict(list)
+    for score in latest.values():
+        by_topic[score.topic].append(score)
+
+    frequency = defaultdict(lambda: [0, 0])
+    for row in TopicMap.query.filter(
+        TopicMap.user_id.in_(member_ids),
+        TopicMap.parent_topic.is_(None),
+    ).all():
+        bucket = frequency[row.topic_name]
+        bucket[0] += row.exam_frequency or 0
+        bucket[1] += 1
+
+    report = []
+    for topic, scores in by_topic.items():
+        average = round(sum(score.score_percent or 0 for score in scores) / len(scores), 1)
+        weak = sum(1 for score in scores if (score.score_percent or 0) < 40)
+        medium = sum(1 for score in scores if 40 <= (score.score_percent or 0) < 75)
+        strong = len(scores) - weak - medium
+        bucket = frequency.get(topic)
+        exam_frequency = round(bucket[0] / bucket[1]) if bucket and bucket[1] else 0
+        status = "strong" if average >= 75 else "medium" if average >= 40 else "weak"
+        emoji = "🟢" if status == "strong" else "🟡" if status == "medium" else "🔴"
+        reason = (
+            f"{weak} of {len(scores)} students scored below 40% on {topic}. Revisit it as a group."
+            if weak
+            else f"Most students are comfortable with {topic}. Keep it in light revision."
+        )
+        report.append({
+            "topic": topic,
+            "status": status,
+            "emoji": emoji,
+            "scorePercent": average,
+            "score_percent": average,
+            "students": len(scores),
+            "weakCount": weak,
+            "mediumCount": medium,
+            "strongCount": strong,
+            "examFrequency": exam_frequency,
+            "exam_frequency": exam_frequency,
+            "priorityScore": gap_analyzer._calculate_priority(average, exam_frequency),
+            "priority_score": gap_analyzer._calculate_priority(average, exam_frequency),
+            "reason": reason,
+        })
+
+    report.sort(key=lambda item: item["priorityScore"], reverse=True)
+    return {
+        "classroom": classroom.to_dict(student_count=student_count),
+        "summary": {
+            "students": student_count,
+            "studentsAssessed": len({score.user_id for score in latest.values()}),
+            "topics": len(report),
+            "weakTopics": sum(1 for item in report if item["status"] == "weak"),
+            "averageMastery": round(
+                sum(item["scorePercent"] for item in report) / len(report), 1
+            ) if report else 0,
+        },
+        "gap_report": report,
+    }
+
+
+@app.route("/api/classes/<int:class_id>/gap-report", methods=["GET"])
+@teacher_required
+def class_gap_report(class_id):
+    """Return an aggregated gap report for one of the teacher's classes."""
+    classroom = owned_classroom(class_id)
+    if not classroom:
+        return jsonify({"error": "Class not found"}), 404
+    return jsonify(build_class_gap_report(classroom))
+
+
+# ---------------------------------------------------------------------------
 # Health / Info
 # ---------------------------------------------------------------------------
 @app.route("/api/health", methods=["GET"])
@@ -1128,6 +1343,10 @@ def user_column_statements(dialect_name):
         ),
         ("google_sub", "ALTER TABLE users ADD COLUMN google_sub VARCHAR(255)"),
         ("deleted_at", "ALTER TABLE users ADD COLUMN deleted_at TIMESTAMP"),
+        (
+            "role",
+            "ALTER TABLE users ADD COLUMN role VARCHAR(20) NOT NULL DEFAULT 'student'",
+        ),
     ]
 
 

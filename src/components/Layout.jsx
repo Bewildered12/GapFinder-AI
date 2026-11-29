@@ -8,6 +8,7 @@ import {
   Check,
   ChevronDown,
   CircleHelp,
+  ClipboardList,
   FileStack,
   LayoutDashboard,
   LogOut,
@@ -37,7 +38,7 @@ const navGroups = [
   {
     label: 'Diagnose',
     items: [
-      { to: '/quiz', icon: Target, label: 'Diagnostic Tests' },
+      { to: '/quiz', icon: Target, label: 'Check Your Level' },
       { to: '/gap-report', icon: BarChart3, label: 'Gap Analysis' },
     ],
   },
@@ -55,7 +56,7 @@ const pageTitles = {
   '/': 'Overview',
   '/upload': 'My Materials',
   '/topic-map': 'Topic Map',
-  '/quiz': 'Diagnostic Tests',
+  '/quiz': 'Check Your Level',
   '/gap-report': 'Gap Analysis',
   '/revision-plan': 'Revision Planner',
   '/explain': 'AI Study Assistant',
@@ -64,6 +65,22 @@ const pageTitles = {
 };
 
 const pageItems = Object.entries(pageTitles).map(([path, label]) => ({ label, path, group: 'Pages' }));
+
+const teacherNavGroups = [
+  {
+    label: 'Teaching',
+    items: [
+      { to: '/teacher/classes', icon: ClipboardList, label: 'My Classes' },
+    ],
+  },
+];
+
+const teacherPageTitles = {
+  '/teacher/classes': 'My Classes',
+  '/settings': 'Settings',
+};
+
+const teacherPageItems = Object.entries(teacherPageTitles).map(([path, label]) => ({ label, path, group: 'Pages' }));
 
 function Dropdown({ open, onClose, children, className = '' }) {
   const ref = useRef(null);
@@ -81,6 +98,10 @@ function Dropdown({ open, onClose, children, className = '' }) {
 
 export default function Layout() {
   const { user, demo, logout } = useAuth();
+  const isTeacher = user?.role === 'teacher';
+  const activeGroups = isTeacher ? teacherNavGroups : navGroups;
+  const activeTitles = isTeacher ? teacherPageTitles : pageTitles;
+  const activePageItems = isTeacher ? teacherPageItems : pageItems;
   const navigate = useNavigate();
   const location = useLocation();
   const [mobileOpen, setMobileOpen] = useState(false);
@@ -112,10 +133,10 @@ export default function Layout() {
 
   const results = useMemo(() => {
     const term = query.trim().toLowerCase();
-    const items = demo ? [...pageItems, ...searchItems] : pageItems;
+    const items = demo && !isTeacher ? [...activePageItems, ...searchItems] : activePageItems;
     if (!term) return items.slice(0, 6);
     return items.filter((item) => item.label.toLowerCase().includes(term)).slice(0, 8);
-  }, [query, demo]);
+  }, [query, demo, isTeacher, activePageItems]);
 
   const handleLogout = async () => {
     await logout();
@@ -147,13 +168,15 @@ export default function Layout() {
               <Sparkles className="h-3.5 w-3.5" /> Demo workspace
             </div>
             <p className="mt-1 text-[11px] leading-relaxed text-slate-500">
-              Full ECE sample data is loaded. Explore every screen.
+              {isTeacher
+                ? 'Sample classes are loaded. Open a class gap report to explore.'
+                : 'Full ECE sample data is loaded. Explore every screen.'}
             </p>
           </div>
         )}
 
         <nav className="flex-1 space-y-5 overflow-y-auto px-3 py-5">
-          {navGroups.map((group) => (
+          {activeGroups.map((group) => (
             <div key={group.label}>
               <p className="mb-1.5 px-3 text-[10px] font-bold uppercase tracking-[0.13em] text-slate-400">
                 {group.label}
@@ -193,7 +216,7 @@ export default function Layout() {
             </div>
             <div className="min-w-0 flex-1">
               <p className="truncate text-xs font-semibold text-ink">{user?.username || 'Student'}</p>
-              <p className="truncate text-[10px] text-slate-400">{demo ? 'Demo student' : user?.email}</p>
+              <p className="truncate text-[10px] text-slate-400">{demo ? (isTeacher ? 'Demo teacher' : 'Demo student') : user?.email}</p>
             </div>
             <button onClick={handleLogout} className="gf-icon-btn !h-8 !w-8" title="Sign out" aria-label="Sign out">
               <LogOut className="h-4 w-4" />
@@ -217,9 +240,14 @@ export default function Layout() {
             <Menu className="h-5 w-5" />
           </button>
           <div className="hidden min-w-0 sm:block">
-            <p className="truncate text-[13px] font-semibold text-ink">{pageTitles[location.pathname] || 'GapFinder AI'}</p>
+            <p className="truncate text-[13px] font-semibold text-ink">
+              {activeTitles[location.pathname]
+                || (isTeacher && location.pathname.startsWith('/teacher/classes/') ? 'Class gap report' : 'GapFinder AI')}
+            </p>
             <p className="truncate text-[11px] text-slate-400">
-              {demo ? 'ECE Final Examination · Demo data' : user?.program || 'Student workspace'}
+              {isTeacher
+                ? (demo ? 'Teacher demo workspace' : 'Teacher workspace')
+                : (demo ? 'ECE Final Examination · Demo data' : user?.program || 'Student workspace')}
             </p>
           </div>
 
@@ -286,7 +314,7 @@ export default function Layout() {
               <Dropdown open={openMenu === 'help'} onClose={() => setOpenMenu(null)} className="w-[286px]">
                 <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white p-2 shadow-xl">
                   <p className="px-2 py-2 text-xs font-bold uppercase tracking-wider text-slate-400">How it works</p>
-                  {pageItems.slice(0, 6).map((item) => (
+                  {activePageItems.slice(0, 6).map((item) => (
                     <button
                       key={item.label}
                       onClick={() => { navigate(item.path); setOpenMenu(null); }}
@@ -316,7 +344,7 @@ export default function Layout() {
                   <div className="border-b border-slate-100 px-2.5 pb-3 pt-2">
                     <p className="text-sm font-semibold text-ink">{user?.username}</p>
                     <p className="truncate text-[11px] text-muted">{user?.email}</p>
-                    <div className="mt-2">{demo ? <StatusBadge status="medium" label="Demo account" /> : <StatusBadge status="strong" label="Active student" />}</div>
+                    <div className="mt-2">{demo ? <StatusBadge status="medium" label="Demo account" /> : <StatusBadge status="strong" label={isTeacher ? 'Teacher account' : 'Active student'} />}</div>
                   </div>
                   <button onClick={() => { navigate('/settings'); setOpenMenu(null); }} className="mt-1 flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-medium text-slate-700 hover:bg-slate-50">
                     <Settings className="h-4 w-4 text-slate-400" /> Account settings
@@ -378,8 +406,8 @@ export default function Layout() {
         </div>
       )}
 
-      {/* Floating AI study assistant */}
-      <FloatingAssistant hidden={mobileOpen} />
+      {/* Floating AI study assistant — student workspace only */}
+      {!isTeacher && <FloatingAssistant hidden={mobileOpen} />}
     </div>
   );
 }

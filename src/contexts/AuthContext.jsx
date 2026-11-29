@@ -10,8 +10,8 @@ import {
   setDemoMode,
   updateProfile as apiUpdateProfile,
 } from '../api';
-import { DEMO_USER } from '../data/demoData';
-import { getActiveDemoUser, resetDemoState } from '../data/demoApi';
+import { DEMO_TEACHER_USER, DEMO_USER } from '../data/demoData';
+import { getActiveDemoUser, resetDemoState, setActiveDemoUser } from '../data/demoApi';
 
 const AuthContext = createContext(null);
 
@@ -81,9 +81,15 @@ export function AuthProvider({ children }) {
   const enterDemo = async (provider = 'password') => {
     setDemoMode(true);
     setDemo(true);
-    const nextUser = provider === 'google'
-      ? { ...DEMO_USER, provider: 'google', authProvider: 'google', emailVerified: true }
-      : getActiveDemoUser();
+    let nextUser;
+    if (provider === 'teacher') {
+      nextUser = DEMO_TEACHER_USER;
+    } else if (provider === 'google') {
+      nextUser = { ...DEMO_USER, provider: 'google', authProvider: 'google', emailVerified: true };
+    } else {
+      nextUser = getActiveDemoUser();
+    }
+    setActiveDemoUser(nextUser);
     setUser(nextUser);
     setLoading(false);
     return nextUser;

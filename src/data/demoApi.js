@@ -2,6 +2,8 @@ import {
   DEMO_USER,
   attempts as seedAttempts,
   chatKnowledge,
+  demoClasses,
+  demoClassReports,
   gapReport,
   materials as seedMaterials,
   quizQuestions,
@@ -25,6 +27,7 @@ const defaults = () => ({
   completedTasks: {},
   chatMessages: [],
   users: [],
+  classes: clone(demoClasses),
 });
 
 function readState() {
@@ -39,6 +42,7 @@ function readState() {
       attempts: parsed.attempts?.length ? parsed.attempts : clone(seedAttempts),
       plan: parsed.plan || clone(seedPlan),
       users: Array.isArray(parsed.users) ? parsed.users : [],
+      classes: parsed.classes?.length ? parsed.classes : clone(demoClasses),
     };
   } catch {
     return defaults();
@@ -68,7 +72,7 @@ export function getActiveDemoUser() {
   }
 }
 
-function setActiveDemoUser(user) {
+export function setActiveDemoUser(user) {
   try {
     localStorage.setItem(USER_KEY, JSON.stringify(user));
   } catch {
@@ -187,6 +191,40 @@ export const demoApi = {
   getMe: async () => {
     await wait(80);
     return { data: { user: getActiveDemoUser() } };
+  },
+  getClasses: async () => {
+    await wait(180);
+    return { data: { classes: clone(readState().classes || []) } };
+  },
+  createClass: async (name = '') => {
+    await wait(280);
+    const trimmed = String(name).trim();
+    if (trimmed.length < 2 || trimmed.length > 120) {
+      throw new Error('Class name must be 2-120 characters.');
+    }
+    const code = Math.random().toString(36).slice(2, 8).toUpperCase();
+    const classroom = { id: Date.now(), name: trimmed, code, studentCount: 0, createdAt: new Date().toISOString() };
+    update((state) => { state.classes = [...(state.classes || []), classroom]; });
+    return { data: { classroom: clone(classroom) } };
+  },
+  joinClass: async (code = '') => {
+    await wait(240);
+    const target = String(code).trim().toUpperCase();
+    const classroom = (readState().classes || []).find((item) => item.code === target);
+    if (!classroom) throw new Error('No class found for that code.');
+    update((state) => {
+      state.classes = (state.classes || []).map((item) => (
+        item.code === target ? { ...item, studentCount: item.studentCount + 1 } : item
+      ));
+    });
+    return { data: { message: `Joined ${classroom.name}`, classroom: clone(classroom) } };
+  },
+  getClassReport: async (classId) => {
+    await wait(240);
+    const classroom = (readState().classes || []).find((item) => String(item.id) === String(classId));
+    if (!classroom) throw new Error('Class not found.');
+    const report = demoClassReports[classId] || { summary: { students: classroom.studentCount, studentsAssessed: 0, topics: 0, weakTopics: 0, averageMastery: 0 }, gap_report: [] };
+    return { data: { classroom: clone(classroom), ...clone(report) } };
   },
   updateProfile: async (payload = {}) => {
     await wait(180);

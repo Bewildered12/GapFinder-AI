@@ -18,9 +18,9 @@
 
 > **Don't Study Everything. Study What You're Missing.**
 
-An AI-powered study workspace that turns a student's own syllabus, notes, and past papers into organised material, grounded explanations, a personal revision plan, and progress tracking.
+An AI-powered study workspace that turns a student's own syllabus, notes, and past papers into organised material, grounded explanations, a personal revision plan, and progress tracking. Teachers get a parallel view: they create a class, share a code, and see which topics the class struggles with most.
 
-GapFinder AI helps students work from the material they already have. It extracts and indexes uploaded documents, builds a topic map, answers questions with retrieval-augmented generation (RAG), and cites the source behind each answer. Diagnostic quizzes, gap reports, and updating revision plans are part of that workflow — useful features, not the whole product.
+GapFinder AI helps students work from the material they already have. It extracts and indexes uploaded documents, builds a topic map, answers questions with retrieval-augmented generation (RAG), and cites the source behind each answer. Diagnostic quizzes, gap reports, and updating revision plans are part of that workflow — useful features, not the whole product. Teachers see only aggregated class results, never individual student answers.
 
 ## Why it exists
 
@@ -32,7 +32,7 @@ Upload material -> Topic map -> Grounded explanations -> Diagnostic quiz -> Gap 
 
 ## Try it
 
-- **Explore instantly:** open the [live demo](https://gapfinder-ai-alpha.vercel.app) and choose **Continue as demo student**. No account, backend, or API key is needed; the demo runs on seeded ECE sample data in your browser.
+- **Explore instantly:** open the [live demo](https://gapfinder-ai-alpha.vercel.app) and choose **Continue as demo student** or **Continue as demo teacher**. No account, backend, or API key is needed; the demo runs on seeded ECE sample data in your browser.
 - **Explore locally:** run `npm ci && npm run dev`, then choose **Continue as demo student** at `http://localhost:5173`.
 - **Use your own material:** run the Flask API, create an account with your name, username, mobile number, email, password, and confirmation, or use Google sign-in when OAuth is configured. Upload a syllabus and notes to generate grounded quizzes and explanations. You can schedule account deletion in Settings and restore it by signing in within 7 days. Do not upload sensitive or identifiable documents.
 
@@ -44,12 +44,13 @@ Upload material -> Topic map -> Grounded explanations -> Diagnostic quiz -> Gap 
 | **Output** | Upload analysis summary, topic map, diagnostic quiz, gap report, revision plan, and cited explanations |
 | **Grounding** | TF-IDF retrieval over the student's own material; Gemini receives only retrieved chunks |
 | **Interface** | Light-theme responsive workspace with grouped navigation, command palette, interactive charts, and explicit loading, empty, error, and success states |
-| **Demo mode** | Full ECE sample dataset persisted in `localStorage`; resettable from Settings |
+| **Demo mode** | Full ECE sample dataset and sample classes persisted in `localStorage`; resettable from Settings |
+| **Teacher view** | Class codes, student joins, and aggregated class gap reports without individual drilldown |
 | **Hosting** | Vite frontend and Flask API on Vercel, with Postgres in production |
 
 ## Features
 
-The current build is student-focused. RAG grounding and diagnosis are core capabilities inside it, alongside the everyday study workflow.
+RAG grounding and diagnosis are core capabilities inside a broader study workspace, with a teacher view built on the same diagnostic results.
 
 - **Material upload** for PDF, DOCX, PPTX, TXT, MD, PNG, and JPG/JPEG files up to 10 MB, categorized as syllabus, notes, or past paper, with a post-upload analysis card showing pages, topics, and chunks.
 - **Automatic topic map** with subject → chapter → topic → subtopic hierarchy and mastery indicators.
@@ -61,14 +62,14 @@ The current build is student-focused. RAG grounding and diagnosis are core capab
 - **Account system** with full profile sign-up, Google sign-in, saved materials, quizzes, and plans. Google accounts can add a mobile number later in Settings, and deletion has a 7-day grace period during which signing in restores the account.
 - **Demo workspace** with realistic ECE sample data for exploring every screen without setup.
 - **Polished UI shell** with a persistent grouped sidebar, mobile drawer, sticky top bar, notifications, help, profile menu, and `⌘K` / `Ctrl+K` command palette.
-- **Floating AI study assistant** available on every page, with cited answers and a link to the full chat view.
-- **Settings page** for profile context, adding or updating a mobile number, learning preferences, demo reset, sign-out, and account deletion with a 7-day restore window.
+- **Floating AI study assistant** available on student pages, with cited answers and a link to the full chat view.
+- **Teacher classes** with generated join codes. Students enter the code in Settings; teachers see only class-wide topic averages, weak/medium/strong counts, exam frequency, and revision priorities.
+- **Settings page** for profile context, adding or updating a mobile number, joining a class (students), learning preferences, demo reset, sign-out, and account deletion with a 7-day restore window.
 
 ## Roadmap (later additions)
 
-These ideas are supported by the product direction but are not part of the current student-focused build:
+These ideas are supported by the product direction but are not part of the current build:
 
-- Class-wide reports for teachers
 - Parent views
 - Multiple subjects in one workspace
 - Revision reminders

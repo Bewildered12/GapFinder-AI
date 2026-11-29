@@ -993,7 +993,7 @@ export const searchItems = [
   { label: 'Overview', path: '/', group: 'Pages' },
   { label: 'My Materials', path: '/upload', group: 'Pages' },
   { label: 'Topic Map', path: '/topic-map', group: 'Pages' },
-  { label: 'Diagnostic Test', path: '/quiz', group: 'Pages' },
+  { label: 'Check Your Level', path: '/quiz', group: 'Pages' },
   { label: 'Gap Analysis', path: '/gap-report', group: 'Pages' },
   { label: 'Revision Planner', path: '/revision-plan', group: 'Pages' },
   { label: 'AI Study Assistant', path: '/explain', group: 'Pages' },
@@ -1003,3 +1003,43 @@ export const searchItems = [
   { label: 'Sampling & Quantization', path: '/gap-report', group: 'Topics' },
   { label: 'Transient Analysis', path: '/explain', group: 'Topics' },
 ];
+
+export const DEMO_TEACHER_USER = {
+  id: 90,
+  username: 'meera_iyer',
+  email: 'meera.iyer@college.edu',
+  name: 'Prof. Meera Iyer',
+  fullName: 'Prof. Meera Iyer',
+  initials: 'MI',
+  phone: '',
+  emailVerified: true,
+  provider: 'password',
+  role: 'teacher',
+};
+
+export const demoClasses = [
+  { id: 1, name: 'ECE Semester VI · Section A', code: 'ECE6A2', studentCount: 24, createdAt: '2026-08-12T09:00:00Z' },
+  { id: 2, name: 'ECE Semester VI · Section B', code: 'ECE6B7', studentCount: 18, createdAt: '2026-09-03T09:00:00Z' },
+];
+
+export const demoClassReports = {
+  1: {
+    summary: { students: 24, studentsAssessed: 22, topics: 5, weakTopics: 2, averageMastery: 56.4 },
+    gap_report: [
+      { topic: 'Network Theorems', status: 'weak', emoji: '🔴', scorePercent: 34, students: 22, weakCount: 15, mediumCount: 5, strongCount: 2, examFrequency: 9, priorityScore: 69.7, reason: '15 of 22 students scored below 40% on Network Theorems. Revisit it as a group.' },
+      { topic: 'Transient Analysis', status: 'weak', emoji: '🔴', scorePercent: 41, students: 21, weakCount: 12, mediumCount: 6, strongCount: 3, examFrequency: 7, priorityScore: 47.3, reason: '12 of 21 students scored below 40% on Transient Analysis. Revisit it as a group.' },
+      { topic: 'Sampling & Quantization', status: 'medium', emoji: '🟡', scorePercent: 58, students: 20, weakCount: 6, mediumCount: 9, strongCount: 5, examFrequency: 6, priorityScore: 34.9, reason: '6 of 20 students scored below 40% on Sampling & Quantization. Revisit it as a group.' },
+      { topic: 'Diode Circuits', status: 'medium', emoji: '🟡', scorePercent: 68, students: 22, weakCount: 3, mediumCount: 10, strongCount: 9, examFrequency: 5, priorityScore: 26.1, reason: 'Most students are comfortable with Diode Circuits. Keep it in light revision.' },
+      { topic: 'Fourier Transform', status: 'strong', emoji: '🟢', scorePercent: 81, students: 19, weakCount: 1, mediumCount: 4, strongCount: 14, examFrequency: 4, priorityScore: 15.3, reason: 'Most students are comfortable with Fourier Transform. Keep it in light revision.' },
+    ],
+  },
+  2: {
+    summary: { students: 18, studentsAssessed: 16, topics: 4, weakTopics: 1, averageMastery: 64.8 },
+    gap_report: [
+      { topic: 'BJT Amplifiers', status: 'weak', emoji: '🔴', scorePercent: 39, students: 16, weakCount: 9, mediumCount: 5, strongCount: 2, examFrequency: 8, priorityScore: 53.7, reason: '9 of 16 students scored below 40% on BJT Amplifiers. Revisit it as a group.' },
+      { topic: 'Hamming Code', status: 'medium', emoji: '🟡', scorePercent: 62, students: 15, weakCount: 4, mediumCount: 7, strongCount: 4, examFrequency: 5, priorityScore: 30.4, reason: 'Most students are comfortable with Hamming Code. Keep it in light revision.' },
+      { topic: 'LTI Systems', status: 'medium', emoji: '🟡', scorePercent: 71, students: 16, weakCount: 2, mediumCount: 7, strongCount: 7, examFrequency: 6, priorityScore: 23.3, reason: 'Most students are comfortable with LTI Systems. Keep it in light revision.' },
+      { topic: 'Diode Circuits', status: 'strong', emoji: '🟢', scorePercent: 77, students: 16, weakCount: 1, mediumCount: 4, strongCount: 11, examFrequency: 4, priorityScore: 18.6, reason: 'Most students are comfortable with Diode Circuits. Keep it in light revision.' },
+    ],
+  },
+};

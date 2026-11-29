@@ -17,6 +17,7 @@ import {
   Target,
   TrendingUp,
   UserRound,
+  Users,
 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { Logo } from '../components/ui';
@@ -173,6 +174,7 @@ const EMPTY_DETAILS = {
   email: '',
   password: '',
   confirmPassword: '',
+  role: 'student',
 };
 
 export default function LoginPage() {
@@ -247,6 +249,7 @@ export default function LoginPage() {
         email: details.email.trim().toLowerCase(),
         password: details.password,
         confirmPassword: details.confirmPassword,
+        role: details.role,
       });
       navigate('/');
     } catch (err) {
@@ -290,10 +293,10 @@ export default function LoginPage() {
     }
   }, [googleSignIn, navigate]);
 
-  const startDemo = async () => {
+  const startDemo = async (role = 'password') => {
     setLoading(true);
     clearMessages();
-    await enterDemo('password');
+    await enterDemo(role);
     setLoading(false);
     navigate('/');
   };
@@ -407,6 +410,31 @@ export default function LoginPage() {
 
             {mode === 'register' && (
               <form onSubmit={handleRegister} className="space-y-4">
+                <div>
+                  <span className="gf-label">I am a</span>
+                  <div className="flex rounded-xl bg-slate-100 p-1">
+                    {[
+                      { id: 'student', label: 'Student' },
+                      { id: 'teacher', label: 'Teacher' },
+                    ].map((option) => (
+                      <button
+                        key={option.id}
+                        type="button"
+                        onClick={() => setDetails((current) => ({ ...current, role: option.id }))}
+                        className={`flex-1 rounded-lg px-4 py-2 text-xs font-semibold transition ${
+                          details.role === option.id
+                            ? 'bg-white text-ink shadow-sm ring-1 ring-slate-200'
+                            : 'text-muted hover:text-ink'
+                        }`}
+                      >
+                        {option.label}
+                      </button>
+                    ))}
+                  </div>
+                  <p className="mt-1.5 text-[10px] leading-relaxed text-slate-400">
+                    Teachers create classes and share codes; students join with a code.
+                  </p>
+                </div>
                 <div className="grid gap-4 sm:grid-cols-2">
                   <div>
                     <label className="gf-label" htmlFor="name">Full name</label>
@@ -503,7 +531,7 @@ export default function LoginPage() {
 
             <button
               type="button"
-              onClick={startDemo}
+              onClick={() => startDemo()}
               disabled={loading}
               className="group mt-3 flex w-full items-center gap-3 rounded-xl border border-indigo-200 bg-gradient-to-r from-indigo-50 to-white p-3.5 text-left transition hover:border-indigo-300 hover:shadow-md disabled:opacity-60"
             >
@@ -515,6 +543,22 @@ export default function LoginPage() {
                 <p className="text-[11px] text-muted">Full ECE dataset · no setup required</p>
               </div>
               <ArrowRight className="h-4 w-4 text-indigo-500 transition-transform group-hover:translate-x-0.5" />
+            </button>
+
+            <button
+              type="button"
+              onClick={() => startDemo('teacher')}
+              disabled={loading}
+              className="group mt-3 flex w-full items-center gap-3 rounded-xl border border-slate-200 bg-white p-3.5 text-left transition hover:border-indigo-300 hover:shadow-md disabled:opacity-60"
+            >
+              <div className="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-gradient-to-br from-slate-700 to-slate-900 text-white shadow-sm">
+                <Users className="h-4 w-4" />
+              </div>
+              <div className="min-w-0 flex-1">
+                <p className="text-[13px] font-bold text-ink">Continue as demo teacher</p>
+                <p className="text-[11px] text-muted">Sample classes · class gap reports</p>
+              </div>
+              <ArrowRight className="h-4 w-4 text-slate-400 transition-transform group-hover:translate-x-0.5" />
             </button>
 
             <p className="mt-7 text-center text-[11px] leading-relaxed text-slate-400">

@@ -4,7 +4,7 @@ All endpoints are prefixed with `/api`. Responses are JSON. Errors use the shape
 
 ## Product scope
 
-GapFinder AI is a student study workspace built around uploaded material. RAG grounding and diagnosis are features inside that workspace, not the whole product. Class-wide teacher reports, parent views, multiple subjects, revision reminders, and school-system connections are roadmap additions and are not available in this API.
+GapFinder AI is a study workspace built around uploaded material, with a teacher view for class-wide diagnosis. RAG grounding and diagnosis are features inside that workspace, not the whole product. Parent views, multiple subjects, revision reminders, and school-system connections are roadmap additions and are not available in this API.
 
 ## Frontend demo mode
 
@@ -16,7 +16,7 @@ Authentication uses an HTTP-only session cookie. Send credentials with requests 
 
 | Method | Endpoint | Description |
 | --- | --- | --- |
-| `POST` | `/auth/register` | Direct sign-up with `name`, `username`, `phone`, `email`, `password`, and `confirmPassword` |
+| `POST` | `/auth/register` | Direct sign-up with `name`, `username`, `phone`, `email`, `password`, `confirmPassword`, and optional `role` (`student` or `teacher`, default `student`) |
 | `POST` | `/auth/google` | Verify a Google ID token (`id_token`) and sign in or create the account |
 | `POST` | `/auth/login` | Sign in with username or email |
 | `POST` | `/auth/logout` | End the session |
@@ -24,7 +24,7 @@ Authentication uses an HTTP-only session cookie. Send credentials with requests 
 | `PATCH` | `/auth/me` | Update your mobile number with `{ "phone": "..." }`; send an empty string to remove it |
 | `DELETE` | `/auth/me` | Deactivate the signed-in account for 7 days and clear the session; sign in again before the deadline to restore it |
 
-Direct registration creates the user and signs them in immediately. Account deletion starts a 7-day grace period: `deleted_at` is set, the session is cleared, and all study data remains intact. A successful password or Google sign-in during that window restores the account. After the deadline, the next API request purges the account, materials, extracted text/analyses, topic maps, quiz attempts and questions, topic scores, revision plans, per-user retrieval data, uploaded files, and the user record. Identity fields stay reserved during the grace period so the account can be restored.
+Direct registration creates the user and signs them in immediately. `role` may be `student` or `teacher`; the two-step OTP flow accepts the same field. Google-created accounts are students. Account deletion starts a 7-day grace period: `deleted_at` is set, the session is cleared, and all study data remains intact. A successful password or Google sign-in during that window restores the account. After the deadline, the next API request purges the account, materials, extracted text/analyses, topic maps, quiz attempts and questions, topic scores, revision plans, per-user retrieval data, uploaded files, and the user record. Identity fields stay reserved during the grace period so the account can be restored.
 
 Google sign-in requires `GOOGLE_CLIENT_ID` on the API and `VITE_GOOGLE_CLIENT_ID` in the frontend build. Tokens are verified with Google's ID-token verifier; without configuration the UI button opens the demo Google profile instead of calling this endpoint.
 
@@ -52,6 +52,19 @@ Successful uploads also return an `analysis` object with `filename`, `fileSize` 
 | `GET` | `/quiz/history` | List attempts |
 | `GET` | `/gap-report` | Latest gap analysis |
 | `GET` | `/progress` | Score history and per-topic progress |
+
+## Teacher class reports
+
+Teachers are the only accounts that can create classes or read class reports. Students join with the six-character code shared by their teacher.
+
+| Method | Endpoint | Description |
+| --- | --- | --- |
+| `GET` | `/classes` | List the teacher's classes with `studentCount` |
+| `POST` | `/classes` | Create a class with `{ "name": "..." }`; returns a generated `code` |
+| `POST` | `/classes/join` | Student joins with `{ "code": "..." }` |
+| `GET` | `/classes/<id>/gap-report` | Aggregated gap report for one class owned by the signed-in teacher |
+
+The report keeps each member's most recent score per topic, then averages across the class. Each topic includes `scorePercent`, `status`, `weakCount`, `mediumCount`, `strongCount`, `examFrequency`, `priorityScore`, and a short `reason`. `summary` reports `students`, `studentsAssessed`, `topics`, `weakTopics`, and `averageMastery`. No individual student answers, names, or scores are returned. Teachers who do not own a class receive `404`; student accounts receive `403`. Deleting an account removes its memberships, and deleting a teacher also removes their classes.
 
 ## Planning and explanations
 

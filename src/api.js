@@ -214,4 +214,25 @@ export const getProgress = () => route(liveProgress, demoApi.getProgress);
 
 export const getRagInfo = () => route(() => api.get('/rag-info'), demoApi.getRagInfo);
 
+// Teacher class reports. Codes are shared by teachers; students join explicitly.
+export const getClasses = () => route(() => api.get('/classes'), demoApi.getClasses);
+
+export const createClass = (name) => route(
+  () => api.post('/classes', { name }),
+  demoApi.createClass,
+  name,
+);
+
+export const joinClass = (code) => route(
+  () => api.post('/classes/join', { code }),
+  demoApi.joinClass,
+  code,
+);
+
+export const getClassReport = (classId) => route(
+  () => api.get(`/classes/${classId}/gap-report`),
+  demoApi.getClassReport,
+  classId,
+);
+
 export default api;

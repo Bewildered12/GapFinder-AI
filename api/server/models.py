@@ -43,6 +43,7 @@ class User(UserMixin, db.Model):
     phone = db.Column(db.String(30))
     email_verified = db.Column(db.Boolean, default=False, nullable=False)
     auth_provider = db.Column(db.String(20), default="password", nullable=False)
+    role = db.Column(db.String(20), default="student", nullable=False)
     google_sub = db.Column(db.String(255), unique=True)
     created_at = db.Column(db.DateTime, default=lambda: datetime.now(timezone.utc))
     deleted_at = db.Column(db.DateTime, nullable=True)
@@ -67,7 +68,48 @@ class User(UserMixin, db.Model):
             "initials": self.initials(),
             "emailVerified": bool(self.email_verified),
             "provider": self.auth_provider or "password",
+            "role": self.role or "student",
         }
+
+
+class Classroom(db.Model):
+    """A teacher-owned group. Students join with the class code."""
+
+    __tablename__ = "classrooms"
+
+    id = db.Column(db.Integer, primary_key=True)
+    teacher_id = db.Column(db.Integer, db.ForeignKey("users.id"), nullable=False, index=True)
+    name = db.Column(db.String(120), nullable=False)
+    code = db.Column(db.String(12), unique=True, nullable=False, index=True)
+    created_at = db.Column(db.DateTime, default=lambda: datetime.now(timezone.utc))
+
+    def to_dict(self, student_count=0):
+        return {
+            "id": self.id,
+            "name": self.name,
+            "code": self.code,
+            "studentCount": student_count,
+            "student_count": student_count,
+            "createdAt": self.created_at.isoformat() if self.created_at else None,
+        }
+
+
+class ClassMembership(db.Model):
+    """Links a student to a classroom. One membership per student and class."""
+
+    __tablename__ = "class_memberships"
+    __table_args__ = (
+        db.UniqueConstraint("classroom_id", "student_id", name="uq_class_membership"),
+    )
+
+    id = db.Column(db.Integer, primary_key=True)
+    classroom_id = db.Column(
+        db.Integer, db.ForeignKey("classrooms.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    student_id = db.Column(
+        db.Integer, db.ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    joined_at = db.Column(db.DateTime, default=lambda: datetime.now(timezone.utc))
 
 
 class PendingRegistration(db.Model):
