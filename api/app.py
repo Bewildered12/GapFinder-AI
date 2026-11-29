@@ -421,12 +421,29 @@ def logout():
     return jsonify({"message": "Logged out"})
 
 
-@app.route("/api/auth/me", methods=["GET"])
+@app.route("/api/auth/me", methods=["GET", "PATCH"])
 def me():
     user = current_user()
-    if user:
-        return jsonify({"user": user.to_dict()})
-    return jsonify({"user": None}), 401
+    if not user:
+        return jsonify({"user": None}), 401
+    if request.method == "PATCH":
+        data = request.get_json(silent=True) or {}
+        phone = str(data.get("phone") or "").strip()
+        if phone and not PHONE_PATTERN.fullmatch(phone):
+            return jsonify({"error": "Enter a valid mobile number."}), 400
+        conflict = duplicate_user_field(
+            user.full_name or user.username,
+            user.username,
+            user.email,
+            phone,
+            exclude_id=user.id,
+        )
+        if conflict == "Mobile number":
+            return jsonify({"error": "Mobile number is already registered."}), 409
+        user.phone = phone or None
+        db.session.commit()
+        return jsonify({"message": "Profile updated", "user": user.to_dict()})
+    return jsonify({"user": user.to_dict()})
 
 
 # ---------------------------------------------------------------------------

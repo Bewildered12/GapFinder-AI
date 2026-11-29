@@ -17,6 +17,7 @@ Authentication uses an HTTP-only session cookie. Send credentials with requests 
 | `POST` | `/auth/login` | Sign in with username or email |
 | `POST` | `/auth/logout` | End the session |
 | `GET` | `/auth/me` | Current user, or `401` when signed out |
+| `PATCH` | `/auth/me` | Update your mobile number with `{ "phone": "..." }`; send an empty string to remove it |
 
 Direct registration creates the user and signs them in immediately.
 
@@ -56,7 +57,7 @@ Successful uploads also return an `analysis` object with `filename`, `fileSize` 
 
 Explain Topic returns the answer plus a `sources` array with filename, page, section, relevance, and a text preview.
 
-Input bounds: `num_questions` 5–20, `available_days` 1–30, `hours_per_day` 0.5–12, answers must be `A`–`D`, and queries are capped at 1000 characters. Invalid values return `400`.
+Input bounds: `num_questions` 5–20, `available_days` 1–30, `hours_per_day` 0.5–12, answers must be `A`–`D`, and queries are capped at 1000 characters. Phone numbers start with an optional `+` and a digit, followed by 6–20 digits, spaces, parentheses, or hyphens. Invalid values return `400`; duplicate phone numbers return `409`.
 
 ## Operations
 

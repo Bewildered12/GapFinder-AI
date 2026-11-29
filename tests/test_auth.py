@@ -97,6 +97,53 @@ def test_google_requires_configuration(auth_client):
     assert "GOOGLE_CLIENT_ID" in response.get_json()["error"]
 
 
+def test_google_user_can_add_phone_later(auth_client, monkeypatch):
+    monkeypatch.setenv("GOOGLE_CLIENT_ID", "test-client-id")
+    from google.oauth2 import id_token as google_id_token
+
+    monkeypatch.setattr(google_id_token, "verify_oauth2_token", lambda *args, **kwargs: {
+        "sub": "google-123",
+        "email": "google.student@example.edu",
+        "email_verified": True,
+        "name": "Google Student",
+    })
+
+    signin = auth_client.post("/api/auth/google", json={"id_token": "fake"})
+    assert signin.status_code == 200
+    assert signin.get_json()["user"]["phone"] == ""
+
+    saved = auth_client.patch("/api/auth/me", json={"phone": "+91 98765 43210"})
+    assert saved.status_code == 200
+    assert saved.get_json()["user"]["phone"] == "+91 98765 43210"
+    assert auth_client.get("/api/auth/me").get_json()["user"]["phone"] == "+91 98765 43210"
+
+
+def test_profile_phone_update_validates_and_checks_duplicates(auth_client):
+    assert auth_client.patch("/api/auth/me", json={"phone": "+91 90000 00000"}).status_code == 401
+
+    first = profile()
+    assert auth_client.post("/api/auth/register", json=first).status_code == 201
+    second = profile(username="second_student", email="second@example.edu", phone="+91 90000 11111")
+    assert auth_client.post("/api/auth/register", json=second).status_code == 201
+
+    # Registration signs in the newest user, so return to the first account.
+    assert auth_client.post("/api/auth/login", json={
+        "username": first["username"],
+        "password": first["password"],
+    }).status_code == 200
+
+    invalid = auth_client.patch("/api/auth/me", json={"phone": "not-a-phone"})
+    assert invalid.status_code == 400
+
+    duplicate = auth_client.patch("/api/auth/me", json={"phone": "+91 90000 11111"})
+    assert duplicate.status_code == 409
+    assert duplicate.get_json()["error"] == "Mobile number is already registered."
+
+    cleared = auth_client.patch("/api/auth/me", json={"phone": ""})
+    assert cleared.status_code == 200
+    assert cleared.get_json()["user"]["phone"] == ""
+
+
 def test_postgres_migration_uses_boolean_default(monkeypatch, tmp_path):
     monkeypatch.setenv("DATABASE_URL", f"sqlite:///{tmp_path / 'migration.db'}")
     monkeypatch.setenv("GOOGLE_CLIENT_ID", "")

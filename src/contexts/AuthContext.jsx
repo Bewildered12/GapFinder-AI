@@ -7,6 +7,7 @@ import {
   logout as apiLogout,
   register as apiRegister,
   setDemoMode,
+  updateProfile as apiUpdateProfile,
 } from '../api';
 import { DEMO_USER } from '../data/demoData';
 import { getActiveDemoUser, resetDemoState } from '../data/demoApi';
@@ -53,6 +54,12 @@ export function AuthProvider({ children }) {
     return res.data;
   };
 
+  const updateProfile = async (payload) => {
+    const res = await apiUpdateProfile(payload);
+    setUser(res.data.user);
+    return res.data;
+  };
+
   const enterDemo = async (provider = 'password') => {
     setDemoMode(true);
     setDemo(true);
@@ -86,6 +93,7 @@ export function AuthProvider({ children }) {
       login,
       register,
       googleSignIn,
+      updateProfile,
       enterDemo,
       resetDemo,
       logout,

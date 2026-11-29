@@ -25,7 +25,7 @@ GapFinder AI is intended for educational study material. Do not upload documents
 
 ## Demo workspace data
 
-Demo mode uses only seeded ECE sample data and stores it in browser `localStorage` under `gapfinder-demo-mode`, `gapfinder-demo-state-v1`, `gapfinder-demo-user-v1`, and `gapfinder-demo-registration-v1`. Demo registration and the demo Google profile stay in the browser and are not sent to the API. Exiting demo clears the session flag and active profile but not the saved demo state; use **Settings → Reset demo data** to restore the original dataset. Because that data stays in the browser, do not use the demo workspace for sensitive or identifiable material.
+Demo mode uses only seeded ECE sample data and stores it in browser `localStorage` under `gapfinder-demo-mode`, `gapfinder-demo-state-v1`, `gapfinder-demo-user-v1`, and `gapfinder-demo-registration-v1`. Demo registration, the demo Google profile, and any mobile number added in Settings stay in the browser and are not sent to the API. Exiting demo clears the session flag and active profile but not the saved demo state; use **Settings → Reset demo data** to restore the original dataset. Because that data stays in the browser, do not use the demo workspace for sensitive or identifiable material.
 
 For live Google sign-in, ID tokens are verified against `GOOGLE_CLIENT_ID`; never place a client secret in the frontend.
 

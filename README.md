@@ -56,11 +56,11 @@ Upload material -> Build topic map -> Diagnostic quiz -> Gap report -> Revision 
 - **Personalized revision plan** with day-by-day sessions, priority labels, and completion tracking.
 - **Explain Topic** chat that answers only from uploaded material and shows grounded sources or a clear "not found" state.
 - **Progress analytics** with interactive score trends, topic-level movement, and attempt history.
-- **Account system** with full profile sign-up, Google sign-in, and saved materials, quizzes, and plans.
+- **Account system** with full profile sign-up, Google sign-in, saved materials, quizzes, and plans. Google accounts can add a mobile number later in Settings.
 - **Demo workspace** with realistic ECE sample data for exploring every screen without setup.
 - **Polished UI shell** with a persistent grouped sidebar, mobile drawer, sticky top bar, notifications, help, profile menu, and `⌘K` / `Ctrl+K` command palette.
 - **Floating AI study assistant** available on every page, with cited answers and a link to the full chat view.
-- **Settings page** for profile context, learning preferences, demo reset, and sign-out.
+- **Settings page** for profile context, adding or updating a mobile number, learning preferences, demo reset, and sign-out.
 
 ## Screenshots
 

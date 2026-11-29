@@ -188,6 +188,29 @@ export const demoApi = {
     await wait(80);
     return { data: { user: getActiveDemoUser() } };
   },
+  updateProfile: async (payload = {}) => {
+    await wait(180);
+    const active = getActiveDemoUser();
+    if (!active) throw new Error('Login required');
+    const phone = String(payload.phone || '').trim();
+    if (phone && !/^\+?[0-9][0-9\s()-]{6,20}$/.test(phone)) {
+      throw new Error('Enter a valid mobile number.');
+    }
+    const users = readState().users || [];
+    if (phone && users.some((user) => user.id !== active.id && user.phone === phone)) {
+      throw new Error('Mobile number is already registered.');
+    }
+    const updated = { ...active, phone };
+    setActiveDemoUser(updated);
+    if (users.some((user) => user.id === active.id)) {
+      update((state) => {
+        state.users = (state.users || []).map((user) => (
+          user.id === active.id ? { ...user, phone } : user
+        ));
+      });
+    }
+    return { data: { message: 'Profile updated', user: updated } };
+  },
   login: async (username = '', password = '') => {
     await wait(400);
     const identifier = String(username).trim().toLowerCase();
@@ -269,7 +292,7 @@ export const demoApi = {
         name: DEMO_USER.username,
         username: 'alex.morgan.google',
         email: 'alex.morgan@gmail.com',
-        phone: DEMO_USER.phone || '+91 98765 43210',
+        phone: '',
       },
       'google',
     );

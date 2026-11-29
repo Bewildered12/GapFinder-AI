@@ -68,6 +68,13 @@ export const logout = () => route(() => api.post('/auth/logout'), demoApi.logout
 
 export const getMe = () => route(() => api.get('/auth/me'), demoApi.getMe);
 
+// Google accounts have no phone at sign-up; it can be added or changed later.
+export const updateProfile = (payload) => route(
+  () => api.patch('/auth/me', payload),
+  demoApi.updateProfile,
+  payload,
+);
+
 export const uploadMaterial = (file, materialType) => {
   if (isDemoMode()) return demoApi.uploadMaterial(file, materialType);
   const formData = new FormData();

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   Bell,
@@ -8,6 +8,7 @@ import {
   GraduationCap,
   Info,
   LogOut,
+  Phone,
   RefreshCw,
   ShieldCheck,
   Sparkles,
@@ -18,10 +19,35 @@ import { Card, PageHeader, SectionHeader, StatusBadge, Toast } from '../componen
 import { DEMO_USER, SUBJECTS } from '../data/demoData';
 
 export default function SettingsPage() {
-  const { user, demo, resetDemo, logout } = useAuth();
+  const { user, demo, resetDemo, logout, updateProfile } = useAuth();
   const navigate = useNavigate();
   const [toast, setToast] = useState(null);
   const [preferences, setPreferences] = useState({ reminders: true, citations: true, compact: false });
+  const [phone, setPhone] = useState(user?.phone || '');
+  const [savingPhone, setSavingPhone] = useState(false);
+
+  useEffect(() => {
+    if (user) setPhone(user.phone || '');
+  }, [user]);
+
+  const savePhone = async (event) => {
+    event.preventDefault();
+    const value = phone.trim();
+    if (value && !/^\+?[0-9][0-9\s()-]{6,20}$/.test(value)) {
+      setToast({ tone: 'error', message: 'Enter a valid mobile number, for example +91 98765 43210.' });
+      return;
+    }
+    setSavingPhone(true);
+    try {
+      const res = await updateProfile({ phone: value });
+      setPhone(res.data.user?.phone || '');
+      setToast({ tone: 'success', message: value ? 'Mobile number saved to your profile.' : 'Mobile number removed from your profile.' });
+    } catch (err) {
+      setToast({ tone: 'error', message: err.response?.data?.error || err.message || 'Could not save your mobile number.' });
+    } finally {
+      setSavingPhone(false);
+    }
+  };
 
   const reset = () => {
     resetDemo();
@@ -66,6 +92,44 @@ export default function SettingsPage() {
                 </div>
               ))}
             </div>
+          </Card>
+
+          <Card className="p-6">
+            <SectionHeader
+              title="Contact details"
+              description={user?.provider === 'google'
+                ? 'Add a mobile number to complete your Google account'
+                : 'Keep your mobile number up to date'}
+            />
+            <form onSubmit={savePhone} className="flex flex-col gap-3 sm:flex-row sm:items-end">
+              <div className="min-w-0 flex-1">
+                <label className="gf-label" htmlFor="profile-phone">Mobile number</label>
+                <div className="relative">
+                  <Phone className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                  <input
+                    id="profile-phone"
+                    className="gf-input !pl-10"
+                    value={phone}
+                    onChange={(event) => setPhone(event.target.value)}
+                    placeholder="+91 98765 43210"
+                    inputMode="tel"
+                    autoComplete="tel"
+                  />
+                </div>
+              </div>
+              <button
+                type="submit"
+                disabled={savingPhone || phone.trim() === (user?.phone || '')}
+                className="gf-btn-indigo !py-2.5 text-xs"
+              >
+                {savingPhone ? 'Saving…' : 'Save number'}
+              </button>
+            </form>
+            <p className="mt-2 text-[10px] leading-relaxed text-slate-400">
+              {user?.provider === 'google'
+                ? "Google signup doesn't ask for a phone number. Add one here whenever you're ready, or leave it blank."
+                : 'Your number is saved to your account and can be changed here at any time.'}
+            </p>
           </Card>
 
           <Card className="p-6">
