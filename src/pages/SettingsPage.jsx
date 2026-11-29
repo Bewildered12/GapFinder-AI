@@ -41,6 +41,8 @@ export default function SettingsPage() {
     phone: user?.phone || '',
     rollNumber: user?.rollNumber || '',
     teacherIdNumber: user?.teacherIdNumber || '',
+    course: user?.course || '',
+    semester: user?.semester || '',
   });
   const [savingProfile, setSavingProfile] = useState(false);
   const [password, setPassword] = useState({ current: '', next: '', confirm: '' });
@@ -60,6 +62,8 @@ export default function SettingsPage() {
       phone: user.phone || '',
       rollNumber: user.rollNumber || '',
       teacherIdNumber: user.teacherIdNumber || '',
+      course: user.course || '',
+      semester: user.semester || '',
     });
     setPassword({ current: '', next: '', confirm: '' });
   }, [user]);
@@ -69,7 +73,9 @@ export default function SettingsPage() {
     && profile.username.trim() === (user?.username || '')
     && profile.phone.trim() === (user?.phone || '')
     && profile.rollNumber.trim() === (user?.rollNumber || '')
-    && profile.teacherIdNumber.trim() === (user?.teacherIdNumber || '');
+    && profile.teacherIdNumber.trim() === (user?.teacherIdNumber || '')
+    && profile.course.trim() === (user?.course || '')
+    && profile.semester.trim() === (user?.semester || '');
 
   const saveProfile = async (event) => {
     event.preventDefault();
@@ -78,6 +84,8 @@ export default function SettingsPage() {
     const phone = profile.phone.trim();
     const rollNumber = profile.rollNumber.trim();
     const teacherIdNumber = profile.teacherIdNumber.trim();
+    const course = profile.course.trim();
+    const semester = profile.semester.trim();
     if (name.length < 2 || name.length > 120) {
       setToast({ tone: 'error', message: 'Name must be 2-120 characters.' });
       return;
@@ -98,9 +106,17 @@ export default function SettingsPage() {
       setToast({ tone: 'error', message: 'Roll number must be 2-40 characters and use letters, numbers, spaces, slashes, dots, hyphens, or underscores.' });
       return;
     }
+    if (course && !/^[A-Za-z0-9][A-Za-z0-9 .,&()/-]{1,119}$/.test(course)) {
+      setToast({ tone: 'error', message: 'Class/course must be 2-120 characters and use letters, numbers, spaces, dots, commas, ampersands, hyphens, slashes, or parentheses.' });
+      return;
+    }
+    if (semester && !/^[A-Za-z0-9][A-Za-z0-9 ._-]{0,39}$/.test(semester)) {
+      setToast({ tone: 'error', message: 'Semester must be 1-40 characters and use letters, numbers, spaces, dots, hyphens, or underscores.' });
+      return;
+    }
     setSavingProfile(true);
     try {
-      const res = await updateProfile({ name, username, phone, rollNumber, teacherIdNumber });
+      const res = await updateProfile({ name, username, phone, rollNumber, teacherIdNumber, course, semester });
       const saved = res.data.user || {};
       setProfile({
         name: saved.name || saved.fullName || saved.username || name,
@@ -108,6 +124,8 @@ export default function SettingsPage() {
         phone: saved.phone || '',
         rollNumber: saved.rollNumber || '',
         teacherIdNumber: saved.teacherIdNumber || '',
+        course: saved.course || '',
+        semester: saved.semester || '',
       });
       setToast({ tone: 'success', message: 'Your profile has been updated.' });
     } catch (err) {
@@ -249,7 +267,7 @@ export default function SettingsPage() {
           <Card className="p-6">
             <SectionHeader
               title="Edit profile"
-              description={`Update your display name, username, mobile number, and ${isTeacher ? 'teacher ID number' : 'roll number'}.`}
+              description={`Update your display name, username, mobile number, ${isTeacher ? 'teacher ID number' : 'roll number'}, class/course, and semester.`}
             />
             <form onSubmit={saveProfile} className="mt-4 grid gap-4 sm:grid-cols-2">
               <div>
@@ -317,9 +335,37 @@ export default function SettingsPage() {
                   />
                 </div>
               </div>
+              <div>
+                <label className="gf-label" htmlFor="profile-course">Class / Course</label>
+                <div className="relative">
+                  <BookOpen className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                  <input
+                    id="profile-course"
+                    className="gf-input !pl-10"
+                    value={profile.course}
+                    onChange={(event) => setProfile((prev) => ({ ...prev, course: event.target.value }))}
+                    placeholder="B.Tech ECE"
+                    autoComplete="organization-title"
+                  />
+                </div>
+              </div>
+              <div>
+                <label className="gf-label" htmlFor="profile-semester">Semester</label>
+                <div className="relative">
+                  <GraduationCap className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                  <input
+                    id="profile-semester"
+                    className="gf-input !pl-10"
+                    value={profile.semester}
+                    onChange={(event) => setProfile((prev) => ({ ...prev, semester: event.target.value }))}
+                    placeholder="Semester VI"
+                    autoComplete="off"
+                  />
+                </div>
+              </div>
               <div className="flex flex-wrap items-center justify-between gap-3 sm:col-span-2">
                 <p className="max-w-md text-[10px] leading-relaxed text-slate-400">
-                  Your username must be 3-30 characters. {isTeacher ? 'Teacher ID number' : 'Roll number'} is required for your account.
+                  Your username must be 3-30 characters. {isTeacher ? 'Teacher ID number' : 'Roll number'} is required; class/course and semester are optional.
                 </p>
                 <button
                   type="submit"

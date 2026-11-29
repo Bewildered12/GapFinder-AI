@@ -141,6 +141,8 @@ function makeDemoUser(profile, provider = 'password') {
     phone: profile.phone || '',
     rollNumber: role === 'student' ? (profile.rollNumber || '') : '',
     teacherIdNumber: role === 'teacher' ? (profile.teacherIdNumber || '') : '',
+    course: profile.course || '',
+    semester: profile.semester || '',
     initials: initialsFor(profile.name),
     passwordHash: profile.passwordHash,
     provider,
@@ -159,6 +161,8 @@ async function prepareRegistration(payload = {}) {
   const role = String(payload.role || 'student').trim().toLowerCase();
   const rollNumber = String(payload.rollNumber ?? payload.roll_number ?? '').trim();
   const teacherIdNumber = String(payload.teacherIdNumber ?? payload.teacher_id_number ?? '').trim();
+  const course = String(payload.course || '').trim();
+  const semester = String(payload.semester || '').trim();
 
   if (!name || !username || !phone || !email || !password || !payload.confirmPassword) {
     throw new Error('Please complete every field.');
@@ -178,8 +182,14 @@ async function prepareRegistration(payload = {}) {
   if (role === 'teacher' && !/^[A-Za-z0-9][A-Za-z0-9 /_.-]{1,39}$/.test(teacherIdNumber)) {
     throw new Error('Teacher ID number must be 2-40 characters and use letters, numbers, spaces, slashes, dots, hyphens, or underscores.');
   }
+  if (course && !/^[A-Za-z0-9][A-Za-z0-9 .,&()/-]{1,119}$/.test(course)) {
+    throw new Error('Class/course must be 2-120 characters and use letters, numbers, spaces, dots, commas, ampersands, hyphens, slashes, or parentheses.');
+  }
+  if (semester && !/^[A-Za-z0-9][A-Za-z0-9 ._-]{0,39}$/.test(semester)) {
+    throw new Error('Semester must be 1-40 characters and use letters, numbers, spaces, dots, hyphens, or underscores.');
+  }
 
-  return { name, username, phone, email, password, passwordHash: await hashPassword(password), role, rollNumber, teacherIdNumber };
+  return { name, username, phone, email, password, passwordHash: await hashPassword(password), role, rollNumber, teacherIdNumber, course, semester };
 }
 
 function assertNoDuplicateUser(profile) {
@@ -286,6 +296,20 @@ export const demoApi = {
         throw new Error('Teacher ID number must be 2-40 characters and use letters, numbers, spaces, slashes, dots, hyphens, or underscores.');
       }
       updates.teacherIdNumber = active.role === 'teacher' ? teacherIdNumber : '';
+    }
+    if ('course' in payload) {
+      const course = String(payload.course || '').trim();
+      if (course && !/^[A-Za-z0-9][A-Za-z0-9 .,&()/-]{1,119}$/.test(course)) {
+        throw new Error('Class/course must be 2-120 characters and use letters, numbers, spaces, dots, commas, ampersands, hyphens, slashes, or parentheses.');
+      }
+      updates.course = course;
+    }
+    if ('semester' in payload) {
+      const semester = String(payload.semester || '').trim();
+      if (semester && !/^[A-Za-z0-9][A-Za-z0-9 ._-]{0,39}$/.test(semester)) {
+        throw new Error('Semester must be 1-40 characters and use letters, numbers, spaces, dots, hyphens, or underscores.');
+      }
+      updates.semester = semester;
     }
 
     const updated = { ...active, ...updates };

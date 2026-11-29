@@ -4,10 +4,12 @@ import {
   ArrowRight,
   AtSign,
   BrainCircuit,
+  BookOpen,
   Check,
   Eye,
   EyeOff,
   FileText,
+  GraduationCap,
   LockKeyhole,
   Mail,
   Phone,
@@ -177,6 +179,8 @@ const EMPTY_DETAILS = {
   role: 'student',
   rollNumber: '',
   teacherIdNumber: '',
+  course: '',
+  semester: '',
 };
 
 export default function LoginPage() {
@@ -220,7 +224,8 @@ export default function LoginPage() {
     event.preventDefault();
     clearMessages();
 
-    const required = ['name', 'username', 'phone', 'email', 'password', 'confirmPassword'];
+    const idField = details.role === 'teacher' ? 'teacherIdNumber' : 'rollNumber';
+    const required = ['name', 'username', 'phone', 'email', 'password', 'confirmPassword', idField];
     if (required.some((key) => !String(details[key] || '').trim())) {
       setError('Please complete every field to create your account.');
       return;
@@ -241,6 +246,12 @@ export default function LoginPage() {
       setError('Enter a valid mobile number, for example +91 98765 43210.');
       return;
     }
+    if (!/^[A-Za-z0-9][A-Za-z0-9 /_.-]{1,39}$/.test(details[idField].trim())) {
+      setError(details.role === 'teacher'
+        ? 'Teacher ID must be 2-40 characters using letters, numbers, spaces, slashes, dots, hyphens, or underscores.'
+        : 'Roll number must be 2-40 characters using letters, numbers, spaces, slashes, dots, hyphens, or underscores.');
+      return;
+    }
 
     setLoading(true);
     try {
@@ -252,6 +263,8 @@ export default function LoginPage() {
         password: details.password,
         confirmPassword: details.confirmPassword,
         role: details.role,
+        rollNumber: details.role === 'student' ? details.rollNumber.trim() : '',
+        teacherIdNumber: details.role === 'teacher' ? details.teacherIdNumber.trim() : '',
       });
       navigate('/');
     } catch (err) {
@@ -471,7 +484,7 @@ export default function LoginPage() {
                       <input id="email" type="email" className="gf-input !pl-10" placeholder="alex.morgan@student.edu" autoComplete="email" required {...field('email')} />
                     </div>
                   </div>
-                  <div className="sm:col-span-2">
+                  <div>
                     <label className="gf-label" htmlFor="id-number">
                       {details.role === 'teacher' ? 'Teacher ID number' : 'Roll number'}
                     </label>
@@ -485,6 +498,20 @@ export default function LoginPage() {
                         required
                         {...field(details.role === 'teacher' ? 'teacherIdNumber' : 'rollNumber')}
                       />
+                    </div>
+                  </div>
+                  <div>
+                    <label className="gf-label" htmlFor="course">Class / Course <span className="font-normal text-slate-400">(optional)</span></label>
+                    <div className="relative">
+                      <BookOpen className="absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                      <input id="course" className="gf-input !pl-10" placeholder="B.Tech ECE" autoComplete="organization-title" {...field('course')} />
+                    </div>
+                  </div>
+                  <div className="sm:col-span-2">
+                    <label className="gf-label" htmlFor="semester">Semester <span className="font-normal text-slate-400">(optional)</span></label>
+                    <div className="relative">
+                      <GraduationCap className="absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                      <input id="semester" className="gf-input !pl-10" placeholder="Semester VI" autoComplete="off" {...field('semester')} />
                     </div>
                   </div>
                 </div>
