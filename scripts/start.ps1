@@ -1,4 +1,6 @@
 # Start GapFinder AI (API Server + React App together)
+# For the UI-only demo, run `npm run dev` and choose "Continue as demo student";
+# that path needs no Python or .env file. This script starts the full stack.
 $ErrorActionPreference = "Stop"
 
 $RootDir = Split-Path -Parent (Split-Path -Parent $MyInvocation.MyCommand.Path)
@@ -25,7 +27,8 @@ if (Test-Path $VenvPython) {
 # Warn if .env is missing
 $EnvFile = Join-Path $RootDir ".env"
 if (-not (Test-Path $EnvFile)) {
-    Write-Host "WARNING: .env not found. Copy .env.example to .env and set GEMINI_API_KEY." -ForegroundColor Yellow
+    Write-Host "WARNING: .env not found. Copy .env.example to .env and set GEMINI_API_KEY for live AI features." -ForegroundColor Yellow
+    Write-Host "Tip: the UI-only demo needs no .env; run 'npm run dev' and choose Continue as demo student." -ForegroundColor DarkGray
 }
 
 Write-Host "Starting GapFinder AI API Server (http://localhost:5000)..." -ForegroundColor Cyan

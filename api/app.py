@@ -22,7 +22,17 @@ from dotenv import load_dotenv
 
 load_dotenv()
 
-from server.models import db, User, Material, TopicMap, QuizAttempt, QuizQuestion, TopicScore, RevisionPlan
+from server.models import (
+    db,
+    User,
+    Material,
+    MaterialAnalysis,
+    TopicMap,
+    QuizAttempt,
+    QuizQuestion,
+    TopicScore,
+    RevisionPlan,
+)
 from server.services import rag_engine, quiz_engine, gap_analyzer
 from server.validation import (
     MATERIAL_TYPES,
@@ -213,8 +223,10 @@ def upload_material():
         return jsonify({"error": f"Allowed file types: {UPLOAD_FORMATS_LABEL}"}), 400
 
     filename = secure_filename(file.filename)
+    display_filename = os.path.basename(file.filename.replace("\\", "/")) or filename
     filepath = os.path.join(app.config["UPLOAD_FOLDER"], f"{user.id}_{filename}")
     file.save(filepath)
+    file_size = os.path.getsize(filepath)
 
     # Extract text
     try:
@@ -234,6 +246,8 @@ def upload_material():
     # Chunk and store in vector DB
     chunks = rag_engine.chunk_text(content_text, filename)
     chunk_count = rag_engine.store_chunks(user.id, chunks, material_type)
+    page_count = rag_engine.count_pages(content_text)
+    detected_topics = rag_engine.count_topics(content_text)
 
     # Save to relational DB
     material = Material(
@@ -260,11 +274,32 @@ def upload_material():
                     t.exam_frequency = freq[t.topic_name]
             db.session.commit()
 
+    source_topics = TopicMap.query.filter_by(
+        user_id=user.id, source_material_id=material.id
+    ).count()
+    analysis = MaterialAnalysis(
+        material_id=material.id,
+        file_size=file_size,
+        page_count=page_count,
+        topics_detected=source_topics or detected_topics,
+        chunks_created=chunk_count,
+    )
+    db.session.add(analysis)
+    db.session.commit()
+
     result = material.to_dict()
     if topic_map_data:
         result["topic_map"] = topic_map_data
+    if result.get("analysis"):
+        result["analysis"]["filename"] = display_filename
 
-    return jsonify({"message": "Material uploaded and indexed", "material": result}), 201
+    analysis_data = analysis.to_dict()
+    analysis_data["filename"] = display_filename
+    return jsonify({
+        "message": "Document successfully analyzed",
+        "material": result,
+        "analysis": analysis_data,
+    }), 201
 
 
 @app.route("/api/materials", methods=["GET"])
@@ -283,6 +318,7 @@ def delete_material(material_id):
     if not material:
         return jsonify({"error": "Material not found"}), 404
 
+    MaterialAnalysis.query.filter_by(material_id=material.id).delete()
     db.session.delete(material)
     db.session.commit()
     return jsonify({"message": "Material deleted"})
@@ -354,6 +390,10 @@ def rebuild_topic_map():
         return jsonify({"error": "No syllabus uploaded. Please upload a syllabus first."}), 400
 
     result = _build_topic_map(user.id, syllabus.content_text, syllabus.id)
+    analysis = MaterialAnalysis.query.filter_by(material_id=syllabus.id).first()
+    if analysis:
+        analysis.topics_detected = len(result)
+        db.session.commit()
     return jsonify({"message": "Topic map rebuilt", "topics": result})
 
 
@@ -702,7 +742,7 @@ def rag_info():
         "rag_architecture": {
             "retrieval": {
                 "description": "Student materials (PDFs, TXT, MD) are extracted, split into overlapping chunks, and ranked with TF-IDF against the stored source text.",
-                "components": ["PDF text extraction (pdfplumber/PyPDF2)", "Text chunking with overlap", "TF-IDF similarity search", "Postgres material rows in production / local JSON cache in development"],
+                "components": ["PDF/DOCX/PPTX/image text extraction", "Text chunking with overlap", "TF-IDF similarity search", "Postgres material rows in production / local JSON cache in development"],
                 "when_used": "Every time a question is generated, an answer is evaluated, or a topic is explained.",
             },
             "generation": {

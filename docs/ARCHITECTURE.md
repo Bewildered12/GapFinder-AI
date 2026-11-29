@@ -13,6 +13,18 @@ flowchart LR
     G --> H[Quizzes, explanations, plans, and answers with citations]
 ```
 
+## Frontend
+
+The React client is organised around a persistent shell and ten screens. `src/components/Layout.jsx` renders grouped navigation, the sticky top bar, the command palette, and the mobile drawer. `src/components/ui.jsx` provides shared cards, badges, progress indicators, tabs, modals, toasts, and state components. Visual tokens are declared once in `src/index.css` with Tailwind CSS 4's `@theme` block; see the [UI design system](UI.md) for the full palette, route map, and component catalogue.
+
+`src/api.js` is the boundary between screens and data. Each exported function chooses the Flask endpoint or the local demo adapter based on `gapfinder-demo-mode` in `localStorage`. The adapter mirrors live response shapes and keeps mutable state in `gapfinder-demo-state-v1`. This lets the entire interface — including the gap report and revision planner — run without Postgres or Gemini, while live mode still follows the retrieval/generation path below.
+
+The centre-piece client flow is:
+
+```text
+Diagnostic quiz -> topic scores -> gap report -> revision plan -> progress analytics
+```
+
 ## Retrieval
 
 1. **Extract** text by format: PDFs with pdfplumber (falling back to pypdf), DOCX with python-docx, PPTX with python-pptx (slide numbers become page markers), text/Markdown directly, and PNG/JPEG images with Gemini Vision. Page markers are preserved.
@@ -47,6 +59,7 @@ The project targets a small, per-user corpus of study material. TF-IDF keeps ret
 | --- | --- |
 | `User` | Account and hashed password |
 | `Material` | Uploaded file name, type, and extracted text |
+| `MaterialAnalysis` | File size, page count, detected topics, and chunk count for the upload analysis card |
 | `TopicMap` | Parent topics and subtopics with exam frequency |
 | `QuizAttempt` / `QuizQuestion` | Generated questions, student answers, and citations |
 | `TopicScore` | Per-topic score recorded after each attempt |
@@ -59,3 +72,4 @@ Every user-owned query is filtered by `user_id`. Uploaded files, databases, and 
 - Retrieval is lexical; strong paraphrases with no shared vocabulary may not match.
 - There is no cross-upload deduplication beyond chunk ID collisions, which are scoped by user.
 - AI generation requires a valid `GEMINI_API_KEY`; retrieval itself works without one.
+- Demo mode is deterministic and uses seeded sample text; it does not exercise TF-IDF ranking or the live Gemini prompts.

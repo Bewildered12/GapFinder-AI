@@ -2,6 +2,12 @@
 
 All endpoints are prefixed with `/api`. Responses are JSON. Errors use the shape `{"error": "message"}`.
 
+## Frontend demo mode
+
+The UI can run without this API. When `localStorage['gapfinder-demo-mode']` is `true`, `src/api.js` routes every call to `src/data/demoApi.js` instead of issuing HTTP requests. The adapter returns the same `{ data: ... }` shapes described below, adds simulated latency, and persists mutable state in `localStorage['gapfinder-demo-state-v1']`. Reset it from **Settings → Reset demo data**. No endpoint in this reference is contacted while demo mode is active.
+
+See the [UI design system](UI.md) for the component and state conventions used to present these responses.
+
 ## Authentication
 
 Authentication uses an HTTP-only session cookie. Send credentials with requests (`withCredentials: true` in the frontend Axios client). All endpoints except health and info require a signed-in user.
@@ -24,6 +30,8 @@ Authentication uses an HTTP-only session cookie. Send credentials with requests 
 | `POST` | `/topic-map/rebuild` | Rebuild the map from the uploaded syllabus |
 
 Uploading a syllabus builds the topic map automatically. Uploading a past paper refreshes exam-frequency weights.
+
+Successful uploads also return an `analysis` object with `filename`, `fileSize` (bytes), `pages`, `pagesIndexed`, `topicsFound`, `chunksCreated`, `status`, and `analyzedAt`. `GET /materials` exposes the same summary per material, which the UI presents as the post-upload analysis card.
 
 ## Quizzes and reports
 

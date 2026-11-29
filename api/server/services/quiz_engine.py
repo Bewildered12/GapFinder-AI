@@ -9,8 +9,7 @@ import json
 import re
 import os
 
-import google.generativeai as genai
-from server.services.rag_engine import retrieve, _ensure_genai, GEMINI_MODEL
+from server.services.rag_engine import retrieve, _get_genai_client, GEMINI_MODEL
 
 
 def generate_quiz(user_id: int, topics: list[str], num_questions: int = 10) -> list[dict]:
@@ -22,7 +21,7 @@ def generate_quiz(user_id: int, topics: list[str], num_questions: int = 10) -> l
     2. GENERATION: Use Gemini to create MCQ questions from ONLY the retrieved content.
     3. Each question includes citation to source material.
     """
-    _ensure_genai()
+    client = _get_genai_client()
 
     questions = []
     questions_per_topic = max(1, num_questions // len(topics)) if topics else num_questions
@@ -67,8 +66,10 @@ Return ONLY valid JSON, no markdown fences.
 {context}
 === END SOURCE MATERIAL ==="""
 
-        model = genai.GenerativeModel(GEMINI_MODEL)
-        response = model.generate_content(prompt)
+        response = client.models.generate_content(
+            model=GEMINI_MODEL,
+            contents=prompt,
+        )
         text = response.text.strip()
 
         # Clean markdown fences
@@ -132,7 +133,7 @@ def evaluate_answer_detailed(question_text: str, options: dict, correct_answer: 
     Use Gemini to generate a detailed explanation of why the answer is right/wrong,
     grounded in the source material.
     """
-    _ensure_genai()
+    client = _get_genai_client()
 
     is_correct = student_answer.upper().strip() == correct_answer.upper().strip()
 
@@ -152,8 +153,10 @@ Give a clear, concise explanation (2-3 sentences) using ONLY the source material
 Reference the source in your explanation."""
 
     try:
-        model = genai.GenerativeModel(GEMINI_MODEL)
-        response = model.generate_content(prompt)
+        response = client.models.generate_content(
+            model=GEMINI_MODEL,
+            contents=prompt,
+        )
         explanation = response.text.strip()
     except Exception:
         explanation = f"The correct answer is {correct_answer}." if not is_correct else "Correct!"

@@ -15,6 +15,7 @@ import os
 import re
 import json
 import hashlib
+import math
 
 import numpy as np
 from sklearn.feature_extraction.text import TfidfVectorizer
@@ -40,6 +41,10 @@ LOCAL_STORE_DIR = os.environ.get("RAG_STORE_DIR") or os.path.join(
 )
 CHUNK_SIZE = 800  # characters per chunk
 CHUNK_OVERLAP = 150
+SECTION_PATTERN = re.compile(
+    r"(?:^|\n)((?:Chapter|Unit|Module|Section|Topic|Part)\s*[\d.:]+[^\n]*)",
+    re.IGNORECASE,
+)
 GEMINI_MODEL = os.environ.get("GEMINI_MODEL", "gemini-3.5-flash-lite")
 IMAGE_MIME_TYPES = {
     ".png": "image/png",
@@ -95,7 +100,7 @@ def _get_genai_client():
 # ---------------------------------------------------------------------------
 
 def extract_text_from_pdf(file_path: str) -> str:
-    """Extract text from a PDF using pdfplumber (if available) with PyPDF2 fallback."""
+    """Extract text from a PDF using pdfplumber (if available) with pypdf fallback."""
     pages = []
     if pdfplumber is not None:
         try:
@@ -187,17 +192,26 @@ def extract_text(file_path: str, filename: str) -> str:
         return text_file.read()
 
 
+def count_pages(text: str) -> int:
+    """Return the page/slide count from extracted markers, with a text fallback."""
+    markers = [int(value) for value in re.findall(r"\[Page (\d+)\]", text)]
+    if markers:
+        return max(markers)
+    return max(1, math.ceil(len(text) / 3000))
+
+
+def count_topics(text: str) -> int:
+    """Count unique chapter/unit/section headings detected in extracted text."""
+    headings = {match.strip().lower() for match in SECTION_PATTERN.findall(text)}
+    return len(headings)
+
+
 # ---------------------------------------------------------------------------
 # Chunking
 # ---------------------------------------------------------------------------
 
 def chunk_text(text: str, filename: str, chunk_size: int = CHUNK_SIZE, overlap: int = CHUNK_OVERLAP):
     """Split text into overlapping chunks with metadata."""
-    section_pattern = re.compile(
-        r"(?:^|\n)((?:Chapter|Unit|Module|Section|Topic|Part)\s*[\d.:]+[^\n]*)",
-        re.IGNORECASE,
-    )
-
     chunks = []
     current_section = "General"
     current_page = "1"
@@ -225,7 +239,7 @@ def chunk_text(text: str, filename: str, chunk_size: int = CHUNK_SIZE, overlap: 
         if page_match:
             current_page = page_match.group(1)
 
-        section_match = section_pattern.search(para)
+        section_match = SECTION_PATTERN.search(para)
         if section_match:
             current_section = section_match.group(1).strip()
 

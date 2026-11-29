@@ -8,6 +8,10 @@ The production app runs on Vercel Services:
 
 `vercel.json` routes `/api/*` to the backend and all other paths to the frontend. The API entrypoint is `api/app.py`, which exposes the Flask `app` object.
 
+## Frontend build
+
+`npm run build` emits a static SPA in `dist/`. Any host can serve it as long as unknown paths are rewritten to `index.html`; the included `vercel.json` already does this. Demo mode is entirely client-side and needs no environment variables or backend. `VITE_API_URL` is only needed when the API is not reachable at the same origin under `/api`.
+
 ## Environment variables
 
 Set these on the Vercel project for Production, Preview, and Development as needed.
@@ -38,6 +42,8 @@ With `DATABASE_URL` set, the API persists accounts and materials in Postgres and
 - Uploads are capped at 10 MB. Accepted formats are PDF, DOCX, PPTX, TXT, MD, PNG, and JPG/JPEG; PNG/JPEG transcription requires `GEMINI_API_KEY`.
 - Session cookies are `HttpOnly`, `SameSite=Lax`, and `Secure` on Vercel.
 - The `/api/rag-info` endpoint describes the deployed retrieval/generation architecture.
+- Demo mode is browser-local; its state is not sent to the server and is reset independently of deployed data.
+- Vite splits React, charting, and Markdown into separate chunks via `manualChunks` in `vite.config.js` to keep the initial bundle small.
 
 ## Local development
 

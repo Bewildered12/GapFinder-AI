@@ -23,6 +23,10 @@ You should receive an acknowledgement within 72 hours. I will keep you informed 
 
 GapFinder AI is intended for educational study material. Do not upload documents containing personal, patient, or otherwise sensitive information. Uploaded files and local databases are runtime data and are excluded from version control.
 
+## Demo workspace data
+
+Demo mode uses only seeded ECE sample data and stores it in browser `localStorage` under `gapfinder-demo-mode` and `gapfinder-demo-state-v1`. It does not create an account or send demo content to the API. Exiting demo clears the session flag but not the saved demo state; use **Settings → Reset demo data** to restore the original dataset. Because that data stays in the browser, do not use the demo workspace for sensitive or identifiable material.
+
 ## Secrets in this repository
 
 `.env`, `.env.*`, databases, uploads, and the local retrieval cache are ignored by Git. Only `.env.example` is committed, and it contains placeholders. If you believe a secret was committed, report it privately using the link above.

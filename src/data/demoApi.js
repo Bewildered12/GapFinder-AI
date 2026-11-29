@@ -101,6 +101,7 @@ export const demoApi = {
       topicsDetected: 0,
       extracted: 12,
       description: 'Queued for text extraction and indexing',
+      analysis: null,
     };
     update((state) => {
       state.materials = [material, ...state.materials];
@@ -114,6 +115,15 @@ export const demoApi = {
           target.chunkCount = Math.max(18, Math.round((file?.size || 500000) / 9000));
           target.topicsDetected = Math.max(3, Math.round((file?.size || 500000) / 110000));
           target.description = 'Text extracted and indexed for retrieval';
+          target.analysis = {
+            filename: target.filename,
+            fileSize: target.size,
+            pages: target.pages,
+            pagesIndexed: target.pages,
+            topicsFound: target.topicsDetected,
+            chunksCreated: target.chunkCount,
+            status: 'indexed',
+          };
         }
       });
     }, 1600);

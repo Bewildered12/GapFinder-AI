@@ -10,8 +10,7 @@ import re
 import os
 from collections import defaultdict
 
-import google.generativeai as genai
-from server.services.rag_engine import _ensure_genai, GEMINI_MODEL
+from server.services.rag_engine import _get_genai_client, GEMINI_MODEL
 
 
 def analyze_gaps(quiz_questions: list[dict], topic_exam_frequency: dict = None) -> list[dict]:
@@ -105,7 +104,7 @@ def generate_revision_plan(
 
     Uses Gemini to create a human-readable, structured plan.
     """
-    _ensure_genai()
+    client = _get_genai_client()
 
     total_hours = available_days * hours_per_day
 
@@ -146,8 +145,10 @@ Return a JSON object with:
 
 Return ONLY valid JSON, no markdown fences."""
 
-    model = genai.GenerativeModel(GEMINI_MODEL)
-    response = model.generate_content(prompt)
+    response = client.models.generate_content(
+        model=GEMINI_MODEL,
+        contents=prompt,
+    )
     text = response.text.strip()
 
     # Clean markdown fences

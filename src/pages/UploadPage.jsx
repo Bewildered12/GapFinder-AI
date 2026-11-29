@@ -56,6 +56,16 @@ const getUploadError = (candidate) => {
   return null;
 };
 
+const toAnalysisResult = (item) => ({
+  filename: item.filename,
+  fileSize: item.fileSize ?? item.size ?? 0,
+  pages: item.pages ?? 0,
+  pagesIndexed: item.pagesIndexed ?? item.pages ?? 0,
+  topicsFound: item.topicsFound ?? item.topicsDetected ?? 0,
+  chunksCreated: item.chunksCreated ?? item.chunkCount ?? 0,
+  status: item.status ?? 'indexed',
+});
+
 export default function UploadPage() {
   const navigate = useNavigate();
   const inputRef = useRef(null);
@@ -68,6 +78,8 @@ export default function UploadPage() {
   const [building, setBuilding] = useState(false);
   const [confirm, setConfirm] = useState(null);
   const [toast, setToast] = useState(null);
+  const [analysisResult, setAnalysisResult] = useState(null);
+  const [pendingMaterialId, setPendingMaterialId] = useState(null);
 
   const load = () => {
     getMaterials()
@@ -83,6 +95,18 @@ export default function UploadPage() {
     const timer = setTimeout(load, 1400);
     return () => clearTimeout(timer);
   }, [materials]);
+
+  useEffect(() => {
+    if (!pendingMaterialId) return;
+    const processed = materials.find(
+      (item) => item.id === pendingMaterialId && item.status === 'indexed',
+    );
+    if (processed) {
+      setAnalysisResult(toAnalysisResult(processed));
+      setPendingMaterialId(null);
+      setToast({ tone: 'success', message: 'Document successfully analyzed.' });
+    }
+  }, [materials, pendingMaterialId]);
 
   const selectFile = (candidate) => {
     if (!candidate) {
@@ -109,10 +133,23 @@ export default function UploadPage() {
     }
     setUploading(true);
     try {
-      await uploadMaterial(file, type);
+      const res = await uploadMaterial(file, type);
+      const material = res.data.material;
+      const analysis = res.data.analysis
+        || (material?.status === 'indexed' ? toAnalysisResult(material) : null);
+      if (analysis) {
+        setAnalysisResult(analysis);
+      } else if (material?.id) {
+        setPendingMaterialId(material.id);
+      }
       setFile(null);
       if (inputRef.current) inputRef.current.value = '';
-      setToast({ tone: 'success', message: 'Upload started. Text extraction is running in the background.' });
+      setToast({
+        tone: 'success',
+        message: analysis
+          ? 'Document successfully analyzed.'
+          : 'Processing started. The analysis will appear shortly.',
+      });
       load();
     } catch (err) {
       setToast({ tone: 'error', message: err.response?.data?.error || err.message || 'Upload failed. Try a supported file under 10 MB.' });
@@ -240,6 +277,35 @@ export default function UploadPage() {
               {uploading ? <><Loader2 className="h-4 w-4 animate-spin" /> Uploading & indexing…</> : <><FileUp className="h-4 w-4" /> Upload & index source</>}
             </button>
           </form>
+
+          {analysisResult && (
+            <div className="mt-4 rounded-2xl border border-emerald-200 bg-emerald-50/60 p-4">
+              <div className="flex items-start gap-3">
+                <div className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-white text-emerald-600 shadow-sm ring-1 ring-emerald-200"><CheckCircle2 className="h-5 w-5" /></div>
+                <div className="min-w-0 flex-1">
+                  <p className="text-sm font-bold text-emerald-900">Document successfully analyzed</p>
+                  <p className="mt-1 truncate text-[13px] font-semibold text-ink">{analysisResult.filename}</p>
+                  <p className="mt-0.5 text-[11px] text-muted">{formatFileSize(analysisResult.fileSize)} · {analysisResult.pages} pages</p>
+                </div>
+                <span className="gf-badge gf-badge-strong"><Check className="h-3 w-3" /> Processed</span>
+              </div>
+              <div className="mt-4 grid grid-cols-3 gap-2">
+                {[
+                  { label: 'Topics found', value: analysisResult.topicsFound },
+                  { label: 'Pages indexed', value: analysisResult.pagesIndexed },
+                  { label: 'Chunks created', value: analysisResult.chunksCreated },
+                ].map((metric) => (
+                  <div key={metric.label} className="rounded-xl border border-emerald-100 bg-white p-3 text-center">
+                    <p className="gf-mono text-lg font-bold text-ink">{metric.value}</p>
+                    <p className="mt-0.5 text-[10px] font-medium text-slate-500">{metric.label}</p>
+                  </div>
+                ))}
+              </div>
+              <button type="button" onClick={() => setAnalysisResult(null)} className="mt-3 flex items-center gap-1 text-[11px] font-semibold text-slate-500 hover:text-slate-700">
+                <X className="h-3 w-3" /> Dismiss
+              </button>
+            </div>
+          )}
         </Card>
 
         <Card className="p-6">
@@ -293,7 +359,7 @@ export default function UploadPage() {
                       </div>
                       <div className="mt-3 flex flex-wrap items-center gap-2">
                         <span className={`gf-badge ${processing ? 'gf-badge-medium' : 'gf-badge-strong'}`}>
-                          {processing ? <><Loader2 className="h-3 w-3 animate-spin" /> Processing</> : <><Check className="h-3 w-3" /> Indexed</>}
+                          {processing ? <><Loader2 className="h-3 w-3 animate-spin" /> Processing</> : <><Check className="h-3 w-3" /> Processed</>}
                         </span>
                         <span className="gf-badge-neutral">{item.chunkCount} chunks</span>
                         <span className="gf-badge-neutral">{item.topicsDetected} topics</span>

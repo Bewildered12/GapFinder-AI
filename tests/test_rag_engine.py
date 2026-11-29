@@ -183,3 +183,20 @@ def test_image_extraction_rejects_invalid_image_bytes(tmp_path):
         assert "not a valid PNG or JPEG" in str(exc)
     else:
         raise AssertionError("Expected ValueError for invalid image bytes")
+
+
+def test_count_pages_prefers_extracted_page_markers():
+    text = "[Page 1]\nFirst page.\n\n[Page 45]\nLast page."
+
+    assert rag_engine.count_pages(text) == 45
+    assert rag_engine.count_pages("A long document with no markers") >= 1
+
+
+def test_count_topics_counts_unique_headings():
+    text = (
+        "Chapter 1: Algebra\n\nChapter 1: Algebra\n\n"
+        "Unit 2: Geometry\n\nSection 3.1: Triangles"
+    )
+
+    assert rag_engine.count_topics(text) == 3
+    assert rag_engine.count_topics("No headings here") == 0

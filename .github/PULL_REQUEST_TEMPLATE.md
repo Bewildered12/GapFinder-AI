@@ -24,5 +24,7 @@ Closes #
 
 - [ ] I kept changes focused and removed debug code.
 - [ ] I did not commit secrets, uploaded documents, databases, or build output.
-- [ ] I updated documentation when behavior or setup changed.
+- [ ] I updated documentation when behavior, setup, or UI patterns changed.
+- [ ] UI changes use existing design tokens and shared components, and include loading/empty/error/success states.
+- [ ] UI changes were checked at desktop, tablet, and mobile widths.
 - [ ] Generated answers remain grounded in uploaded material with source citations.

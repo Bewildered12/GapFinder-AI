@@ -4,8 +4,33 @@ from flask_sqlalchemy import SQLAlchemy
 from flask_login import UserMixin
 from datetime import datetime, timezone
 import json
+import math
+import re
 
 db = SQLAlchemy()
+
+SECTION_PATTERN = re.compile(
+    r"(?:^|\n)((?:Chapter|Unit|Module|Section|Topic|Part)\s*[\d.:]+[^\n]*)",
+    re.IGNORECASE,
+)
+MATERIAL_TYPE_LABELS = {
+    "syllabus": "Syllabus",
+    "textbook": "Textbook chapter",
+    "notes": "Personal notes",
+    "past_paper": "Past paper",
+}
+
+
+def _estimate_pages(text):
+    markers = [int(value) for value in re.findall(r"\[Page (\d+)\]", text or "")]
+    if markers:
+        return max(markers)
+    return max(1, math.ceil(len(text or "") / 3000))
+
+
+def _estimate_topics(text):
+    headings = {match.strip().lower() for match in SECTION_PATTERN.findall(text or "")}
+    return len(headings)
 
 
 class User(UserMixin, db.Model):
@@ -35,13 +60,63 @@ class Material(db.Model):
     chunk_count = db.Column(db.Integer, default=0)
 
     def to_dict(self):
+        analysis = MaterialAnalysis.query.filter_by(material_id=self.id).first()
+        file_size = analysis.file_size if analysis else len((self.content_text or "").encode("utf-8"))
+        pages = analysis.page_count if analysis else _estimate_pages(self.content_text)
+        topics = analysis.topics_detected if analysis else _estimate_topics(self.content_text)
+        uploaded_at = self.uploaded_at.isoformat() if self.uploaded_at else None
         return {
             "id": self.id,
             "filename": self.filename,
             "material_type": self.material_type,
-            "uploaded_at": self.uploaded_at.isoformat() if self.uploaded_at else None,
+            "materialType": self.material_type,
+            "typeLabel": MATERIAL_TYPE_LABELS.get(self.material_type, "Study material"),
+            "uploaded_at": uploaded_at,
+            "uploadedAt": uploaded_at,
             "chunk_count": self.chunk_count,
+            "chunkCount": self.chunk_count,
+            "size": file_size,
+            "pages": pages,
+            "topicsDetected": topics,
+            "status": "indexed" if self.chunk_count else "processing",
+            "extracted": 100 if self.chunk_count else 12,
+            "description": "Text extracted and indexed for retrieval",
+            "analysis": {
+                "filename": self.filename,
+                "fileSize": file_size,
+                "pages": pages,
+                "pagesIndexed": pages,
+                "topicsFound": topics,
+                "chunksCreated": self.chunk_count,
+                "status": "indexed" if self.chunk_count else "processing",
+            },
             "content_preview": self.content_text[:200] + "..." if len(self.content_text) > 200 else self.content_text,
+        }
+
+
+class MaterialAnalysis(db.Model):
+    __tablename__ = "material_analyses"
+
+    id = db.Column(db.Integer, primary_key=True)
+    material_id = db.Column(
+        db.Integer, db.ForeignKey("materials.id"), nullable=False, unique=True
+    )
+    file_size = db.Column(db.Integer, nullable=False, default=0)
+    page_count = db.Column(db.Integer, nullable=False, default=1)
+    topics_detected = db.Column(db.Integer, nullable=False, default=0)
+    chunks_created = db.Column(db.Integer, nullable=False, default=0)
+    analyzed_at = db.Column(db.DateTime, default=lambda: datetime.now(timezone.utc))
+
+    def to_dict(self):
+        return {
+            "filename": None,
+            "fileSize": self.file_size,
+            "pages": self.page_count,
+            "pagesIndexed": self.page_count,
+            "topicsFound": self.topics_detected,
+            "chunksCreated": self.chunks_created,
+            "status": "indexed",
+            "analyzedAt": self.analyzed_at.isoformat() if self.analyzed_at else None,
         }
 
 

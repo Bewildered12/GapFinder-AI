@@ -54,8 +54,8 @@ body:
     id: environment
     attributes:
       label: Environment
-      description: Local dev, deployed demo, browser, and OS if relevant.
-      placeholder: "Deployed demo, Chrome 131, Windows 11"
+      description: Local dev or deployed demo, demo mode on/off, browser, OS, and viewport if relevant.
+      placeholder: "Deployed demo (demo mode on), Chrome 131, Windows 11, 1440x900"
     validations:
       required: false
 
