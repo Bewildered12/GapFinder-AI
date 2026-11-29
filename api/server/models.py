@@ -41,6 +41,8 @@ class User(UserMixin, db.Model):
     password_hash = db.Column(db.String(256), nullable=False)
     full_name = db.Column(db.String(120))
     phone = db.Column(db.String(30))
+    roll_number = db.Column(db.String(40))
+    teacher_id_number = db.Column(db.String(40))
     email_verified = db.Column(db.Boolean, default=False, nullable=False)
     auth_provider = db.Column(db.String(20), default="password", nullable=False)
     role = db.Column(db.String(20), default="student", nullable=False)
@@ -65,6 +67,8 @@ class User(UserMixin, db.Model):
             "name": name,
             "fullName": name,
             "phone": self.phone or "",
+            "rollNumber": self.roll_number or "",
+            "teacherIdNumber": self.teacher_id_number or "",
             "initials": self.initials(),
             "emailVerified": bool(self.email_verified),
             "provider": self.auth_provider or "password",

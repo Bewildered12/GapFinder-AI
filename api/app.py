@@ -152,6 +152,7 @@ def owned_classroom(class_id):
 USERNAME_PATTERN = re.compile(r"^[A-Za-z0-9_.-]{3,30}$")
 EMAIL_PATTERN = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 PHONE_PATTERN = re.compile(r"^\+?[0-9][0-9\s()-]{6,20}$")
+ID_NUMBER_PATTERN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9 /_.-]{1,39}$")
 VALID_ROLES = {"student", "teacher"}
 DELETION_GRACE_DAYS = 7
 OTP_TTL_SECONDS = 600
@@ -169,7 +170,22 @@ def requested_role(data):
     return str(data.get("role") or "student").strip().lower()
 
 
-def duplicate_user_field(name, username, email, phone, exclude_id=None):
+def clean_id_number(value, role, required=False):
+    """Validate a student roll number or teacher ID number."""
+    label = "Roll number" if role == "student" else "Teacher ID number"
+    cleaned = str(value or "").strip()
+    if not cleaned:
+        if required:
+            return None, f"{label} is required."
+        return "", None
+    if not ID_NUMBER_PATTERN.fullmatch(cleaned):
+        return None, f"{label} must be 2-40 characters and use letters, numbers, spaces, slashes, dots, hyphens, or underscores."
+    return cleaned, None
+
+
+def duplicate_user_field(
+    name, username, email, phone, roll_number="", teacher_id_number="", exclude_id=None
+):
     """Return the first conflicting field label, if any."""
     filters = (
         (func.lower(User.username) == username.lower())
@@ -177,6 +193,10 @@ def duplicate_user_field(name, username, email, phone, exclude_id=None):
     )
     if phone:
         filters = filters | (User.phone == phone)
+    if roll_number:
+        filters = filters | (User.roll_number == roll_number)
+    if teacher_id_number:
+        filters = filters | (User.teacher_id_number == teacher_id_number)
     query = User.query.filter(filters)
     if exclude_id:
         query = query.filter(User.id != exclude_id)
@@ -187,7 +207,11 @@ def duplicate_user_field(name, username, email, phone, exclude_id=None):
         return "Username"
     if existing.email.lower() == email.lower():
         return "Email"
-    return "Mobile number"
+    if phone and existing.phone == phone:
+        return "Mobile number"
+    if roll_number and existing.roll_number == roll_number:
+        return "Roll number"
+    return "Teacher ID number"
 
 
 def user_upload_paths(user_id):
@@ -296,7 +320,18 @@ def register():
     email = str(data.get("email") or "").strip().lower()
     password = data.get("password") or ""
     confirm_password = data.get("confirmPassword") or data.get("confirm_password") or ""
-    full_signup = bool(name or phone or confirm_password)
+    role = requested_role(data)
+    roll_number, roll_error = clean_id_number(
+        data.get("rollNumber", data.get("roll_number")),
+        "student",
+        required=(role == "student"),
+    )
+    teacher_id_number, teacher_id_error = clean_id_number(
+        data.get("teacherIdNumber", data.get("teacher_id_number")),
+        "teacher",
+        required=(role == "teacher"),
+    )
+    full_signup = bool(name or phone or confirm_password or roll_number or teacher_id_number)
 
     if not username or not email or not password:
         return jsonify({"error": "All fields are required"}), 400
@@ -319,12 +354,17 @@ def register():
     if full_signup and password != confirm_password:
         return jsonify({"error": "Passwords do not match."}), 400
 
-    role = requested_role(data)
     if role not in VALID_ROLES:
         return jsonify({"error": "Choose either a student or teacher account."}), 400
+    if roll_error:
+        return jsonify({"error": roll_error}), 400
+    if teacher_id_error:
+        return jsonify({"error": teacher_id_error}), 400
 
     if full_signup:
-        conflict = duplicate_user_field(name, username, email, phone)
+        conflict = duplicate_user_field(
+            name, username, email, phone, roll_number, teacher_id_number
+        )
         if conflict:
             return jsonify({"error": f"{conflict} is already registered."}), 409
     else:
@@ -341,6 +381,8 @@ def register():
         password_hash=generate_password_hash(password),
         full_name=name or None,
         phone=phone or None,
+        roll_number=roll_number or None,
+        teacher_id_number=teacher_id_number or None,
         email_verified=False,
         auth_provider="password",
         role=role,
@@ -367,6 +409,17 @@ def register_start():
     email = str(data.get("email") or "").strip().lower()
     password = data.get("password") or ""
     confirm_password = data.get("confirmPassword") or data.get("confirm_password") or ""
+    role = requested_role(data)
+    roll_number, roll_error = clean_id_number(
+        data.get("rollNumber", data.get("roll_number")),
+        "student",
+        required=(role == "student"),
+    )
+    teacher_id_number, teacher_id_error = clean_id_number(
+        data.get("teacherIdNumber", data.get("teacher_id_number")),
+        "teacher",
+        required=(role == "teacher"),
+    )
 
     if not all([name, username, phone, email, password, confirm_password]):
         return jsonify({"error": "All fields are required"}), 400
@@ -382,11 +435,16 @@ def register_start():
         return jsonify({"error": "Password must be 8-128 characters."}), 400
     if password != confirm_password:
         return jsonify({"error": "Passwords do not match."}), 400
-    role = requested_role(data)
     if role not in VALID_ROLES:
         return jsonify({"error": "Choose either a student or teacher account."}), 400
+    if roll_error:
+        return jsonify({"error": roll_error}), 400
+    if teacher_id_error:
+        return jsonify({"error": teacher_id_error}), 400
 
-    conflict = duplicate_user_field(name, username, email, phone)
+    conflict = duplicate_user_field(
+        name, username, email, phone, roll_number, teacher_id_number
+    )
     if conflict:
         return jsonify({"error": f"{conflict} is already registered."}), 409
 
@@ -399,6 +457,8 @@ def register_start():
         "email": email,
         "password_hash": generate_password_hash(password),
         "role": role,
+        "rollNumber": roll_number,
+        "teacherIdNumber": teacher_id_number,
     }
     now = utc_now()
     PendingRegistration.query.filter(PendingRegistration.expires_at < now).delete()
@@ -453,7 +513,12 @@ def register_verify():
 
     payload = json.loads(pending.payload)
     conflict = duplicate_user_field(
-        payload["name"], payload["username"], payload["email"], payload["phone"]
+        payload["name"],
+        payload["username"],
+        payload["email"],
+        payload["phone"],
+        payload.get("rollNumber", ""),
+        payload.get("teacherIdNumber", ""),
     )
     if conflict:
         db.session.delete(pending)
@@ -466,6 +531,8 @@ def register_verify():
         password_hash=payload["password_hash"],
         full_name=payload["name"],
         phone=payload["phone"],
+        roll_number=payload.get("rollNumber") or None,
+        teacher_id_number=payload.get("teacherIdNumber") or None,
         email_verified=True,
         auth_provider="password",
         role=payload.get("role", "student"),
@@ -586,22 +653,95 @@ def me():
         })
     if request.method == "PATCH":
         data = request.get_json(silent=True) or {}
-        phone = str(data.get("phone") or "").strip()
-        if phone and not PHONE_PATTERN.fullmatch(phone):
-            return jsonify({"error": "Enter a valid mobile number."}), 400
+        updates = {}
+
+        if "name" in data or "full_name" in data:
+            name = str(data.get("name", data.get("full_name")) or "").strip()
+            if len(name) < 2 or len(name) > 120:
+                return jsonify({"error": "Name must be 2-120 characters."}), 400
+            updates["full_name"] = name
+
+        if "username" in data:
+            username = str(data.get("username") or "").strip()
+            if not USERNAME_PATTERN.fullmatch(username):
+                return jsonify({
+                    "error": "Username must be 3-30 characters and use only letters, numbers, dots, hyphens, or underscores."
+                }), 400
+            updates["username"] = username
+
+        if "phone" in data:
+            phone = str(data.get("phone") or "").strip()
+            if phone and not PHONE_PATTERN.fullmatch(phone):
+                return jsonify({"error": "Enter a valid mobile number."}), 400
+            updates["phone"] = phone or None
+
+        if "rollNumber" in data or "roll_number" in data:
+            roll_number, roll_error = clean_id_number(
+                data.get("rollNumber", data.get("roll_number")),
+                "student",
+                required=(user.role == "student"),
+            )
+            if roll_error:
+                return jsonify({"error": roll_error}), 400
+            updates["roll_number"] = roll_number or None
+
+        if "teacherIdNumber" in data or "teacher_id_number" in data:
+            teacher_id_number, teacher_id_error = clean_id_number(
+                data.get("teacherIdNumber", data.get("teacher_id_number")),
+                "teacher",
+                required=(user.role == "teacher"),
+            )
+            if teacher_id_error:
+                return jsonify({"error": teacher_id_error}), 400
+            updates["teacher_id_number"] = teacher_id_number or None
+
         conflict = duplicate_user_field(
             user.full_name or user.username,
-            user.username,
+            updates.get("username", user.username),
             user.email,
-            phone,
+            updates.get("phone", user.phone) or "",
+            updates.get("roll_number", user.roll_number) or "",
+            updates.get("teacher_id_number", user.teacher_id_number) or "",
             exclude_id=user.id,
         )
-        if conflict == "Mobile number":
-            return jsonify({"error": "Mobile number is already registered."}), 409
-        user.phone = phone or None
+        if conflict in {"Username", "Mobile number", "Roll number", "Teacher ID number"}:
+            return jsonify({"error": f"{conflict} is already registered."}), 409
+
+        for field, value in updates.items():
+            setattr(user, field, value)
         db.session.commit()
         return jsonify({"message": "Profile updated", "user": user.to_dict()})
     return jsonify({"user": user.to_dict()})
+
+
+@app.route("/api/auth/me/password", methods=["POST"])
+def change_password():
+    """Change the signed-in user's password after verifying the current one."""
+    user = current_user()
+    if not user:
+        return jsonify({"user": None}), 401
+    if user.auth_provider == "google":
+        return jsonify({"error": "Google accounts sign in with Google; password changes are unavailable."}), 400
+
+    data = request.get_json(silent=True) or {}
+    current_password = str(data.get("current_password") or data.get("currentPassword") or "")
+    new_password = str(data.get("new_password") or data.get("newPassword") or "")
+    confirm_password = str(data.get("confirm_password") or data.get("confirmPassword") or "")
+
+    if not current_password or not new_password or not confirm_password:
+        return jsonify({"error": "Current, new, and confirm password are required."}), 400
+    if not check_password_hash(user.password_hash, current_password):
+        return jsonify({"error": "Current password is incorrect."}), 400
+    if new_password != confirm_password:
+        return jsonify({"error": "Passwords do not match."}), 400
+    if len(new_password) < 8 or len(new_password) > 128:
+        return jsonify({"error": "Password must be 8-128 characters."}), 400
+    if new_password == current_password:
+        return jsonify({"error": "New password must be different from your current password."}), 400
+
+    user.password_hash = generate_password_hash(new_password)
+    db.session.commit()
+    return jsonify({"message": "Password updated"})
 
 
 # ---------------------------------------------------------------------------
@@ -1351,6 +1491,8 @@ def user_column_statements(dialect_name):
             "role",
             "ALTER TABLE users ADD COLUMN role VARCHAR(20) NOT NULL DEFAULT 'student'",
         ),
+        ("roll_number", "ALTER TABLE users ADD COLUMN roll_number VARCHAR(40)"),
+        ("teacher_id_number", "ALTER TABLE users ADD COLUMN teacher_id_number VARCHAR(40)"),
     ]
 
 

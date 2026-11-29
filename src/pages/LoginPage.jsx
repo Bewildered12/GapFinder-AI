@@ -175,6 +175,8 @@ const EMPTY_DETAILS = {
   password: '',
   confirmPassword: '',
   role: 'student',
+  rollNumber: '',
+  teacherIdNumber: '',
 };
 
 export default function LoginPage() {
@@ -420,7 +422,12 @@ export default function LoginPage() {
                       <button
                         key={option.id}
                         type="button"
-                        onClick={() => setDetails((current) => ({ ...current, role: option.id }))}
+                        onClick={() => setDetails((current) => ({
+                          ...current,
+                          role: option.id,
+                          rollNumber: option.id === 'student' ? current.rollNumber : '',
+                          teacherIdNumber: option.id === 'teacher' ? current.teacherIdNumber : '',
+                        }))}
                         className={`flex-1 rounded-lg px-4 py-2 text-xs font-semibold transition ${
                           details.role === option.id
                             ? 'bg-white text-ink shadow-sm ring-1 ring-slate-200'
@@ -462,6 +469,22 @@ export default function LoginPage() {
                     <div className="relative">
                       <Mail className="absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
                       <input id="email" type="email" className="gf-input !pl-10" placeholder="alex.morgan@student.edu" autoComplete="email" required {...field('email')} />
+                    </div>
+                  </div>
+                  <div className="sm:col-span-2">
+                    <label className="gf-label" htmlFor="id-number">
+                      {details.role === 'teacher' ? 'Teacher ID number' : 'Roll number'}
+                    </label>
+                    <div className="relative">
+                      <ShieldCheck className="absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                      <input
+                        id="id-number"
+                        className="gf-input !pl-10"
+                        placeholder={details.role === 'teacher' ? 'FAC-ECE-014' : 'ECE-2026-042'}
+                        autoComplete="off"
+                        required
+                        {...field(details.role === 'teacher' ? 'teacherIdNumber' : 'rollNumber')}
+                      />
                     </div>
                   </div>
                 </div>

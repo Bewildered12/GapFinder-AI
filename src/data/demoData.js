@@ -4,12 +4,35 @@
 export const DEMO_USER = {
   id: 0,
   username: 'Alex Morgan',
+  name: 'Alex Morgan',
+  fullName: 'Alex Morgan',
   email: 'alex.morgan@student.edu',
+  phone: '+91 98765 43210',
+  rollNumber: 'ECE-2026-042',
+  teacherIdNumber: '',
   initials: 'AM',
+  role: 'student',
+  provider: 'demo',
+  authProvider: 'demo',
   program: 'B.Tech · Electronics & Communication Engineering',
   semester: 'Semester VI',
   exam: 'ECE Final Examination',
   examDate: '18 Dec 2026',
+};
+
+export const DEMO_TEACHER_USER = {
+  id: -1,
+  username: 'Priya Sharma',
+  name: 'Priya Sharma',
+  fullName: 'Priya Sharma',
+  email: 'priya.sharma@college.edu',
+  phone: '+91 98765 00001',
+  rollNumber: '',
+  teacherIdNumber: 'FAC-ECE-014',
+  initials: 'PS',
+  role: 'teacher',
+  provider: 'demo',
+  authProvider: 'demo',
 };
 
 export const SUBJECTS = [
@@ -1003,19 +1026,6 @@ export const searchItems = [
   { label: 'Sampling & Quantization', path: '/gap-report', group: 'Topics' },
   { label: 'Transient Analysis', path: '/explain', group: 'Topics' },
 ];
-
-export const DEMO_TEACHER_USER = {
-  id: 90,
-  username: 'meera_iyer',
-  email: 'meera.iyer@college.edu',
-  name: 'Prof. Meera Iyer',
-  fullName: 'Prof. Meera Iyer',
-  initials: 'MI',
-  phone: '',
-  emailVerified: true,
-  provider: 'password',
-  role: 'teacher',
-};
 
 export const demoClasses = [
   { id: 1, name: 'ECE Semester VI · Section A', code: 'ECE6A2', studentCount: 24, createdAt: '2026-08-12T09:00:00Z' },

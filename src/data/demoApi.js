@@ -130,6 +130,7 @@ function initialsFor(name) {
 }
 
 function makeDemoUser(profile, provider = 'password') {
+  const role = profile.role || 'student';
   return {
     ...DEMO_USER,
     id: Date.now(),
@@ -138,11 +139,14 @@ function makeDemoUser(profile, provider = 'password') {
     username: profile.username,
     email: profile.email,
     phone: profile.phone || '',
+    rollNumber: role === 'student' ? (profile.rollNumber || '') : '',
+    teacherIdNumber: role === 'teacher' ? (profile.teacherIdNumber || '') : '',
     initials: initialsFor(profile.name),
     passwordHash: profile.passwordHash,
     provider,
     authProvider: provider,
     emailVerified: provider !== 'password',
+    role,
   };
 }
 
@@ -152,10 +156,14 @@ async function prepareRegistration(payload = {}) {
   const phone = String(payload.phone || '').trim();
   const email = String(payload.email || '').trim().toLowerCase();
   const password = String(payload.password || '');
+  const role = String(payload.role || 'student').trim().toLowerCase();
+  const rollNumber = String(payload.rollNumber ?? payload.roll_number ?? '').trim();
+  const teacherIdNumber = String(payload.teacherIdNumber ?? payload.teacher_id_number ?? '').trim();
 
   if (!name || !username || !phone || !email || !password || !payload.confirmPassword) {
     throw new Error('Please complete every field.');
   }
+  if (!['student', 'teacher'].includes(role)) throw new Error('Choose either a student or teacher account.');
   if (name.length < 2) throw new Error('Name must be at least 2 characters.');
   if (!/^[A-Za-z0-9_.-]{3,30}$/.test(username)) {
     throw new Error('Username must be 3-30 characters and use only letters, numbers, dots, hyphens, or underscores.');
@@ -164,8 +172,14 @@ async function prepareRegistration(payload = {}) {
   if (password.length < 8) throw new Error('Password must be at least 8 characters.');
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new Error('Enter a valid email address.');
   if (!/^\+?[\d\s()-]{7,18}$/.test(phone)) throw new Error('Enter a valid mobile number.');
+  if (role === 'student' && !/^[A-Za-z0-9][A-Za-z0-9 /_.-]{1,39}$/.test(rollNumber)) {
+    throw new Error('Roll number must be 2-40 characters and use letters, numbers, spaces, slashes, dots, hyphens, or underscores.');
+  }
+  if (role === 'teacher' && !/^[A-Za-z0-9][A-Za-z0-9 /_.-]{1,39}$/.test(teacherIdNumber)) {
+    throw new Error('Teacher ID number must be 2-40 characters and use letters, numbers, spaces, slashes, dots, hyphens, or underscores.');
+  }
 
-  return { name, username, phone, email, password, passwordHash: await hashPassword(password) };
+  return { name, username, phone, email, password, passwordHash: await hashPassword(password), role, rollNumber, teacherIdNumber };
 }
 
 function assertNoDuplicateUser(profile) {
@@ -178,6 +192,12 @@ function assertNoDuplicateUser(profile) {
   }
   if (users.some((user) => user.phone === profile.phone)) {
     throw new Error('Mobile number is already registered.');
+  }
+  if (profile.rollNumber && users.some((user) => user.rollNumber === profile.rollNumber)) {
+    throw new Error('Roll number is already registered.');
+  }
+  if (profile.teacherIdNumber && users.some((user) => user.teacherIdNumber === profile.teacherIdNumber)) {
+    throw new Error('Teacher ID number is already registered.');
   }
 }
 
@@ -230,24 +250,113 @@ export const demoApi = {
     await wait(180);
     const active = getActiveDemoUser();
     if (!active) throw new Error('Login required');
-    const phone = String(payload.phone || '').trim();
-    if (phone && !/^\+?[0-9][0-9\s()-]{6,20}$/.test(phone)) {
-      throw new Error('Enter a valid mobile number.');
+
+    const updates = {};
+    if ('name' in payload || 'fullName' in payload || 'full_name' in payload) {
+      const name = String(payload.name ?? payload.fullName ?? payload.full_name ?? '').trim();
+      if (name.length < 2 || name.length > 120) throw new Error('Name must be 2-120 characters.');
+      updates.name = name;
+      updates.fullName = name;
+      updates.initials = initialsFor(name);
     }
+    if ('username' in payload) {
+      const username = String(payload.username || '').trim();
+      if (!/^[A-Za-z0-9_.-]{3,30}$/.test(username)) {
+        throw new Error('Username must be 3-30 characters and use only letters, numbers, dots, hyphens, or underscores.');
+      }
+      updates.username = username;
+    }
+    if ('phone' in payload) {
+      const phone = String(payload.phone || '').trim();
+      if (phone && !/^\+?[0-9][0-9\s()-]{6,20}$/.test(phone)) {
+        throw new Error('Enter a valid mobile number.');
+      }
+      updates.phone = phone;
+    }
+    if ('rollNumber' in payload || 'roll_number' in payload) {
+      const rollNumber = String(payload.rollNumber ?? payload.roll_number ?? '').trim();
+      if (active.role === 'student' && !/^[A-Za-z0-9][A-Za-z0-9 /_.-]{1,39}$/.test(rollNumber)) {
+        throw new Error('Roll number must be 2-40 characters and use letters, numbers, spaces, slashes, dots, hyphens, or underscores.');
+      }
+      updates.rollNumber = active.role === 'student' ? rollNumber : '';
+    }
+    if ('teacherIdNumber' in payload || 'teacher_id_number' in payload) {
+      const teacherIdNumber = String(payload.teacherIdNumber ?? payload.teacher_id_number ?? '').trim();
+      if (active.role === 'teacher' && !/^[A-Za-z0-9][A-Za-z0-9 /_.-]{1,39}$/.test(teacherIdNumber)) {
+        throw new Error('Teacher ID number must be 2-40 characters and use letters, numbers, spaces, slashes, dots, hyphens, or underscores.');
+      }
+      updates.teacherIdNumber = active.role === 'teacher' ? teacherIdNumber : '';
+    }
+
+    const updated = { ...active, ...updates };
     const users = readState().users || [];
-    if (phone && users.some((user) => user.id !== active.id && user.phone === phone)) {
+    if (updated.username !== active.username && users.some(
+      (user) => user.id !== active.id && user.username?.toLowerCase() === updated.username.toLowerCase(),
+    )) {
+      throw new Error('Username is already registered.');
+    }
+    if (updated.phone && users.some(
+      (user) => user.id !== active.id && user.phone === updated.phone,
+    )) {
       throw new Error('Mobile number is already registered.');
     }
-    const updated = { ...active, phone };
+    if (updated.rollNumber && users.some(
+      (user) => user.id !== active.id && user.rollNumber === updated.rollNumber,
+    )) {
+      throw new Error('Roll number is already registered.');
+    }
+    if (updated.teacherIdNumber && users.some(
+      (user) => user.id !== active.id && user.teacherIdNumber === updated.teacherIdNumber,
+    )) {
+      throw new Error('Teacher ID number is already registered.');
+    }
+
     setActiveDemoUser(updated);
     if (users.some((user) => user.id === active.id)) {
       update((state) => {
         state.users = (state.users || []).map((user) => (
-          user.id === active.id ? { ...user, phone } : user
+          user.id === active.id ? { ...user, ...updates } : user
         ));
       });
     }
     return { data: { message: 'Profile updated', user: updated } };
+  },
+  changePassword: async (payload = {}) => {
+    await wait(240);
+    const active = getActiveDemoUser();
+    if (!active) throw new Error('Login required');
+    if (active.authProvider === 'google' || active.provider === 'google') {
+      throw new Error('Google accounts sign in with Google; password changes are unavailable.');
+    }
+
+    const currentPassword = String(payload.currentPassword ?? payload.current_password ?? '');
+    const newPassword = String(payload.newPassword ?? payload.new_password ?? '');
+    const confirmPassword = String(payload.confirmPassword ?? payload.confirm_password ?? '');
+    if (!currentPassword || !newPassword || !confirmPassword) {
+      throw new Error('Current, new, and confirm password are required.');
+    }
+    if (!active.passwordHash) {
+      throw new Error('This demo profile has no password. Create a demo account to try password changes.');
+    }
+    if (await hashPassword(currentPassword) !== active.passwordHash) {
+      throw new Error('Current password is incorrect.');
+    }
+    if (newPassword !== confirmPassword) throw new Error('Passwords do not match.');
+    if (newPassword.length < 8 || newPassword.length > 128) {
+      throw new Error('Password must be 8-128 characters.');
+    }
+    if (newPassword === currentPassword) {
+      throw new Error('New password must be different from your current password.');
+    }
+
+    const passwordHash = await hashPassword(newPassword);
+    setActiveDemoUser({ ...active, passwordHash });
+    update((state) => {
+      state.users = (state.users || []).map((user) => (
+        user.id === active.id ? { ...user, passwordHash } : user
+      ));
+    });
+    return { data: { message: 'Password updated' } };
   },
   login: async (username = '', password = '') => {
     await wait(400);

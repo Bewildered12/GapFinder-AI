@@ -2,13 +2,18 @@ import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   AlertTriangle,
+  AtSign,
   Bell,
   BookOpen,
   Check,
   Database,
+  Eye,
+  EyeOff,
   GraduationCap,
+  IdCard,
   Info,
   KeyRound,
+  LockKeyhole,
   LogOut,
   Phone,
   RefreshCw,
@@ -16,8 +21,9 @@ import {
   Sparkles,
   Target,
   Trash2,
+  UserRound,
 } from 'lucide-react';
-import { joinClass } from '../api';
+import { changePassword, joinClass } from '../api';
 import { useAuth } from '../contexts/AuthContext';
 import { Card, Modal, PageHeader, SectionHeader, StatusBadge, Toast } from '../components/ui';
 import { DEMO_USER, SUBJECTS } from '../data/demoData';
@@ -25,11 +31,21 @@ import { DEMO_USER, SUBJECTS } from '../data/demoData';
 export default function SettingsPage() {
   const { user, demo, resetDemo, logout, updateProfile, deleteAccount } = useAuth();
   const isTeacher = user?.role === 'teacher';
+  const isGoogle = user?.provider === 'google' || user?.authProvider === 'google';
   const navigate = useNavigate();
   const [toast, setToast] = useState(null);
   const [preferences, setPreferences] = useState({ reminders: true, citations: true, compact: false });
-  const [phone, setPhone] = useState(user?.phone || '');
-  const [savingPhone, setSavingPhone] = useState(false);
+  const [profile, setProfile] = useState({
+    name: user?.name || user?.fullName || user?.username || '',
+    username: user?.username || '',
+    phone: user?.phone || '',
+    rollNumber: user?.rollNumber || '',
+    teacherIdNumber: user?.teacherIdNumber || '',
+  });
+  const [savingProfile, setSavingProfile] = useState(false);
+  const [password, setPassword] = useState({ current: '', next: '', confirm: '' });
+  const [showPassword, setShowPassword] = useState(false);
+  const [savingPassword, setSavingPassword] = useState(false);
   const [classCode, setClassCode] = useState('');
   const [joiningClass, setJoiningClass] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
@@ -37,25 +53,94 @@ export default function SettingsPage() {
   const [deleting, setDeleting] = useState(false);
 
   useEffect(() => {
-    if (user) setPhone(user.phone || '');
+    if (!user) return;
+    setProfile({
+      name: user.name || user.fullName || user.username || '',
+      username: user.username || '',
+      phone: user.phone || '',
+      rollNumber: user.rollNumber || '',
+      teacherIdNumber: user.teacherIdNumber || '',
+    });
+    setPassword({ current: '', next: '', confirm: '' });
   }, [user]);
 
-  const savePhone = async (event) => {
+  const savedName = user?.name || user?.fullName || user?.username || '';
+  const profileUnchanged = profile.name.trim() === savedName
+    && profile.username.trim() === (user?.username || '')
+    && profile.phone.trim() === (user?.phone || '')
+    && profile.rollNumber.trim() === (user?.rollNumber || '')
+    && profile.teacherIdNumber.trim() === (user?.teacherIdNumber || '');
+
+  const saveProfile = async (event) => {
     event.preventDefault();
-    const value = phone.trim();
-    if (value && !/^\+?[0-9][0-9\s()-]{6,20}$/.test(value)) {
+    const name = profile.name.trim();
+    const username = profile.username.trim();
+    const phone = profile.phone.trim();
+    const rollNumber = profile.rollNumber.trim();
+    const teacherIdNumber = profile.teacherIdNumber.trim();
+    if (name.length < 2 || name.length > 120) {
+      setToast({ tone: 'error', message: 'Name must be 2-120 characters.' });
+      return;
+    }
+    if (!/^[A-Za-z0-9_.-]{3,30}$/.test(username)) {
+      setToast({ tone: 'error', message: 'Username must be 3-30 characters and use only letters, numbers, dots, hyphens, or underscores.' });
+      return;
+    }
+    if (phone && !/^\+?[0-9][0-9\s()-]{6,20}$/.test(phone)) {
       setToast({ tone: 'error', message: 'Enter a valid mobile number, for example +91 98765 43210.' });
       return;
     }
-    setSavingPhone(true);
+    if (isTeacher && !/^[A-Za-z0-9][A-Za-z0-9 /_.-]{1,39}$/.test(teacherIdNumber)) {
+      setToast({ tone: 'error', message: 'Teacher ID number must be 2-40 characters and use letters, numbers, spaces, slashes, dots, hyphens, or underscores.' });
+      return;
+    }
+    if (!isTeacher && !/^[A-Za-z0-9][A-Za-z0-9 /_.-]{1,39}$/.test(rollNumber)) {
+      setToast({ tone: 'error', message: 'Roll number must be 2-40 characters and use letters, numbers, spaces, slashes, dots, hyphens, or underscores.' });
+      return;
+    }
+    setSavingProfile(true);
     try {
-      const res = await updateProfile({ phone: value });
-      setPhone(res.data.user?.phone || '');
-      setToast({ tone: 'success', message: value ? 'Mobile number saved to your profile.' : 'Mobile number removed from your profile.' });
+      const res = await updateProfile({ name, username, phone, rollNumber, teacherIdNumber });
+      const saved = res.data.user || {};
+      setProfile({
+        name: saved.name || saved.fullName || saved.username || name,
+        username: saved.username || username,
+        phone: saved.phone || '',
+        rollNumber: saved.rollNumber || '',
+        teacherIdNumber: saved.teacherIdNumber || '',
+      });
+      setToast({ tone: 'success', message: 'Your profile has been updated.' });
     } catch (err) {
-      setToast({ tone: 'error', message: err.response?.data?.error || err.message || 'Could not save your mobile number.' });
+      setToast({ tone: 'error', message: err.response?.data?.error || err.message || 'Could not save your profile.' });
     } finally {
-      setSavingPhone(false);
+      setSavingProfile(false);
+    }
+  };
+
+  const savePassword = async (event) => {
+    event.preventDefault();
+    if (password.next !== password.confirm) {
+      setToast({ tone: 'error', message: 'Passwords do not match.' });
+      return;
+    }
+    if (password.next.length < 8 || password.next.length > 128) {
+      setToast({ tone: 'error', message: 'Password must be 8-128 characters.' });
+      return;
+    }
+    setSavingPassword(true);
+    try {
+      await changePassword({
+        currentPassword: password.current,
+        newPassword: password.next,
+        confirmPassword: password.confirm,
+      });
+      setPassword({ current: '', next: '', confirm: '' });
+      setShowPassword(false);
+      setToast({ tone: 'success', message: 'Your password has been changed.' });
+    } catch (err) {
+      setToast({ tone: 'error', message: err.response?.data?.error || err.message || 'Could not change your password.' });
+    } finally {
+      setSavingPassword(false);
     }
   };
 
@@ -141,7 +226,7 @@ export default function SettingsPage() {
                       <StatusBadge status="medium" label="Demo account" />
                     </>
                   ) : (
-                    <span className="gf-badge-neutral">{user?.provider === 'google' ? 'Google account' : 'Password account'}</span>
+                    <span className="gf-badge-neutral">{isGoogle ? 'Google account' : 'Password account'}</span>
                   )}
                 </div>
               </div>
@@ -163,40 +248,166 @@ export default function SettingsPage() {
 
           <Card className="p-6">
             <SectionHeader
-              title="Contact details"
-              description={user?.provider === 'google'
-                ? 'Add a mobile number to complete your Google account'
-                : 'Keep your mobile number up to date'}
+              title="Edit profile"
+              description={`Update your display name, username, mobile number, and ${isTeacher ? 'teacher ID number' : 'roll number'}.`}
             />
-            <form onSubmit={savePhone} className="flex flex-col gap-3 sm:flex-row sm:items-end">
-              <div className="min-w-0 flex-1">
+            <form onSubmit={saveProfile} className="mt-4 grid gap-4 sm:grid-cols-2">
+              <div>
+                <label className="gf-label" htmlFor="profile-name">Full name</label>
+                <div className="relative">
+                  <UserRound className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                  <input
+                    id="profile-name"
+                    className="gf-input !pl-10"
+                    value={profile.name}
+                    onChange={(event) => setProfile((prev) => ({ ...prev, name: event.target.value }))}
+                    placeholder="Your full name"
+                    maxLength={120}
+                    autoComplete="name"
+                  />
+                </div>
+              </div>
+              <div>
+                <label className="gf-label" htmlFor="profile-username">Username</label>
+                <div className="relative">
+                  <AtSign className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                  <input
+                    id="profile-username"
+                    className="gf-input !pl-10"
+                    value={profile.username}
+                    onChange={(event) => setProfile((prev) => ({ ...prev, username: event.target.value }))}
+                    placeholder="your_username"
+                    maxLength={30}
+                    autoComplete="username"
+                  />
+                </div>
+              </div>
+              <div>
                 <label className="gf-label" htmlFor="profile-phone">Mobile number</label>
                 <div className="relative">
                   <Phone className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
                   <input
                     id="profile-phone"
                     className="gf-input !pl-10"
-                    value={phone}
-                    onChange={(event) => setPhone(event.target.value)}
+                    value={profile.phone}
+                    onChange={(event) => setProfile((prev) => ({ ...prev, phone: event.target.value }))}
                     placeholder="+91 98765 43210"
                     inputMode="tel"
                     autoComplete="tel"
                   />
                 </div>
               </div>
-              <button
-                type="submit"
-                disabled={savingPhone || phone.trim() === (user?.phone || '')}
-                className="gf-btn-indigo !py-2.5 text-xs"
-              >
-                {savingPhone ? 'Saving…' : 'Save number'}
-              </button>
+              <div>
+                <label className="gf-label" htmlFor="profile-id-number">
+                  {isTeacher ? 'Teacher ID number' : 'Roll number'}
+                </label>
+                <div className="relative">
+                  <IdCard className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                  <input
+                    id="profile-id-number"
+                    className="gf-input !pl-10"
+                    value={isTeacher ? profile.teacherIdNumber : profile.rollNumber}
+                    onChange={(event) => setProfile((prev) => (
+                      isTeacher
+                        ? { ...prev, teacherIdNumber: event.target.value }
+                        : { ...prev, rollNumber: event.target.value }
+                    ))}
+                    placeholder={isTeacher ? 'FAC-ECE-014' : 'ECE-2026-042'}
+                    autoComplete="off"
+                  />
+                </div>
+              </div>
+              <div className="flex flex-wrap items-center justify-between gap-3 sm:col-span-2">
+                <p className="max-w-md text-[10px] leading-relaxed text-slate-400">
+                  Your username must be 3-30 characters. {isTeacher ? 'Teacher ID number' : 'Roll number'} is required for your account.
+                </p>
+                <button
+                  type="submit"
+                  disabled={savingProfile || profileUnchanged}
+                  className="gf-btn-indigo !py-2.5 text-xs"
+                >
+                  {savingProfile ? 'Saving…' : 'Save profile'}
+                </button>
+              </div>
             </form>
-            <p className="mt-2 text-[10px] leading-relaxed text-slate-400">
-              {user?.provider === 'google'
-                ? "Google signup doesn't ask for a phone number. Add one here whenever you're ready, or leave it blank."
-                : 'Your number is saved to your account and can be changed here at any time.'}
-            </p>
+          </Card>
+
+          <Card className="p-6">
+            <SectionHeader
+              title="Password"
+              description={isGoogle ? 'Managed by your Google account' : 'Change it after confirming your current password'}
+            />
+            {isGoogle ? (
+              <p className="mt-3 rounded-xl border border-slate-100 bg-slate-50/60 p-4 text-[11px] leading-relaxed text-muted">
+                You sign in with Google, so your password is managed there. Password changes are not available for this account.
+              </p>
+            ) : (
+              <form onSubmit={savePassword} className="mt-4 grid gap-4 sm:grid-cols-2">
+                <div className="sm:col-span-2">
+                  <label className="gf-label" htmlFor="current-password">Current password</label>
+                  <div className="relative">
+                    <LockKeyhole className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                    <input
+                      id="current-password"
+                      className="gf-input !pl-10 !pr-10"
+                      type={showPassword ? 'text' : 'password'}
+                      value={password.current}
+                      onChange={(event) => setPassword((prev) => ({ ...prev, current: event.target.value }))}
+                      autoComplete="current-password"
+                    />
+                  </div>
+                </div>
+                <div>
+                  <label className="gf-label" htmlFor="new-password">New password</label>
+                  <div className="relative">
+                    <LockKeyhole className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                    <input
+                      id="new-password"
+                      className="gf-input !pl-10 !pr-10"
+                      type={showPassword ? 'text' : 'password'}
+                      value={password.next}
+                      onChange={(event) => setPassword((prev) => ({ ...prev, next: event.target.value }))}
+                      placeholder="At least 8 characters"
+                      autoComplete="new-password"
+                    />
+                  </div>
+                </div>
+                <div>
+                  <label className="gf-label" htmlFor="confirm-password">Confirm new password</label>
+                  <div className="relative">
+                    <LockKeyhole className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                    <input
+                      id="confirm-password"
+                      className="gf-input !pl-10 !pr-10"
+                      type={showPassword ? 'text' : 'password'}
+                      value={password.confirm}
+                      onChange={(event) => setPassword((prev) => ({ ...prev, confirm: event.target.value }))}
+                      autoComplete="new-password"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowPassword((visible) => !visible)}
+                      className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
+                      aria-label={showPassword ? 'Hide passwords' : 'Show passwords'}
+                    >
+                      {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                    </button>
+                  </div>
+                </div>
+                <div className="flex flex-wrap items-center justify-between gap-3 sm:col-span-2">
+                  <p className="max-w-md text-[10px] leading-relaxed text-slate-400">
+                    Use 8-128 characters. You will stay signed in after changing it.
+                  </p>
+                  <button
+                    type="submit"
+                    disabled={savingPassword || !password.current || !password.next || !password.confirm}
+                    className="gf-btn-indigo !py-2.5 text-xs"
+                  >
+                    {savingPassword ? 'Updating…' : 'Change password'}
+                  </button>
+                </div>
+              </form>
+            )}
           </Card>
 
           {!isTeacher && (
