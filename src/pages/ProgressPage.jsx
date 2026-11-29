@@ -73,7 +73,11 @@ export default function ProgressPage() {
 
   const derived = useMemo(() => {
     if (!progress) return null;
-    const attempts = progress.attempts || [];
+    const attempts = (progress.attempts || []).map((attempt) => ({
+      ...attempt,
+      date: attempt.date || attempt.completed_at,
+      score: attempt.score ?? attempt.score_percent ?? 0,
+    }));
     const trend = progress.trend || attempts.map((attempt, index) => ({ name: `Attempt ${index + 1}`, score: attempt.score }));
     const topicProgress = progress.topic_progress || {};
     const topicLines = Object.entries(topicProgress).map(([topic, scores], index) => ({
@@ -106,8 +110,8 @@ export default function ProgressPage() {
   }
 
   const overall = progress.overall || {};
-  const score = overall.knowledgeScore || 64;
-  const first = derived.attempts.at(-1)?.score || 42;
+  const score = overall.knowledgeScore ?? 0;
+  const first = derived.attempts[0]?.score ?? score;
   const gain = score - first;
   const mastered = progress.masteredTopics || [];
   const needsRevision = progress.needsRevision || [];
@@ -130,7 +134,7 @@ export default function ProgressPage() {
           <div className="grid h-9 w-9 place-items-center rounded-xl bg-emerald-50 text-emerald-600 ring-1 ring-emerald-100"><TrendingUp className="h-4 w-4" /></div>
           <p className="gf-mono mt-3 text-2xl font-bold text-ink">+{gain}%</p>
           <p className="text-[11px] text-muted">Overall improvement</p>
-          <p className="mt-1 text-[10px] text-slate-400">{first}% → {score}% in 4 attempts</p>
+          <p className="mt-1 text-[10px] text-slate-400">{first}% → {score}% in {derived.attempts.length} attempt{derived.attempts.length === 1 ? '' : 's'}</p>
         </Card>
         <Card className="p-5">
           <div className="grid h-9 w-9 place-items-center rounded-xl bg-indigo-50 text-indigo-600 ring-1 ring-indigo-100"><BookOpenCheck className="h-4 w-4" /></div>

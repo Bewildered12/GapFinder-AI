@@ -122,7 +122,25 @@ export const getQuiz = (attemptId) => route(
   attemptId,
 );
 
-export const getGapReport = () => route(() => api.get('/gap-report'), demoApi.getGapReport);
+// Live responses use snake_case for generated analytics; normalise them to the
+// camelCase shape used by the UI and by the demo adapter.
+const normaliseGapItem = (item) => ({
+  ...item,
+  scorePercent: item.scorePercent ?? item.score_percent ?? 0,
+  priorityScore: item.priorityScore ?? item.priority_score ?? 0,
+  examFrequency: item.examFrequency ?? item.exam_frequency ?? 0,
+  subject: item.subject || '',
+});
+
+const liveGapReport = () => api.get('/gap-report').then((res) => ({
+  ...res,
+  data: {
+    ...res.data,
+    gap_report: (res.data.gap_report || []).map(normaliseGapItem),
+  },
+}));
+
+export const getGapReport = () => route(liveGapReport, demoApi.getGapReport);
 
 export const createRevisionPlan = (availableDays, hoursPerDay) => route(
   () => api.post('/revision-plan', { available_days: availableDays, hours_per_day: hoursPerDay }),
@@ -154,7 +172,45 @@ export const explainTopic = (query) => route(
   query,
 );
 
-export const getProgress = () => route(() => api.get('/progress'), demoApi.getProgress);
+const liveProgress = () => api.get('/progress').then((res) => {
+  const progress = res.data.progress || {};
+  const overall = progress.overall || {};
+  const topicProgress = progress.topic_progress || progress.topicProgress || {};
+  const latestScores = Object.values(topicProgress)
+    .map((items) => (Array.isArray(items) && items.length
+      ? (items[items.length - 1].score_percent ?? items[items.length - 1].score ?? 0)
+      : null))
+    .filter((value) => value !== null);
+  const knowledgeScore = latestScores.length
+    ? Math.round(latestScores.reduce((sum, value) => sum + value, 0) / latestScores.length)
+    : 0;
+  const attempts = (progress.attempts || []).map((attempt) => ({
+    ...attempt,
+    score: attempt.score ?? attempt.score_percent ?? 0,
+    correct: attempt.correct ?? attempt.correct_answers ?? 0,
+    total: attempt.total ?? attempt.total_questions ?? 0,
+    date: attempt.date || attempt.completed_at,
+  }));
+
+  return {
+    ...res,
+    data: {
+      ...res.data,
+      progress: {
+        ...progress,
+        knowledgeScore: overall.knowledgeScore ?? knowledgeScore,
+        overall: {
+          ...overall,
+          knowledgeScore: overall.knowledgeScore ?? knowledgeScore,
+          totalTopics: overall.totalTopics ?? overall.total_topics ?? 0,
+        },
+        attempts,
+      },
+    },
+  };
+});
+
+export const getProgress = () => route(liveProgress, demoApi.getProgress);
 
 export const getRagInfo = () => route(() => api.get('/rag-info'), demoApi.getRagInfo);
 

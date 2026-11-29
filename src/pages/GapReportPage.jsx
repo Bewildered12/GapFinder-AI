@@ -44,7 +44,6 @@ import {
   formatDate,
   STATUS_META,
 } from '../components/ui';
-import { attempts } from '../data/demoData';
 
 function DistributionDonut({ items, total }) {
   return (
@@ -181,6 +180,16 @@ export default function GapReportPage() {
     { name: 'Strong', value: counts.strong, color: STATUS_META.strong.color },
   ];
   const avgScore = report.length ? Math.round(report.reduce((sum, item) => sum + item.scorePercent, 0) / report.length) : 0;
+  const attempts = (progress.attempts || []).map((attempt) => ({
+    ...attempt,
+    date: attempt.date || attempt.completed_at,
+    score: attempt.score ?? attempt.score_percent ?? 0,
+  }));
+  const latestAttempt = attempts[attempts.length - 1];
+  const attemptScores = attempts.map((attempt) => attempt.score);
+  const subjectCount = new Set(report.map((item) => item.subject).filter(Boolean)).size;
+  const firstScore = attemptScores[0] ?? avgScore;
+  const scoreChange = (latestAttempt?.score ?? avgScore) - firstScore;
   const chartData = [...report].sort((a, b) => a.scorePercent - b.scorePercent).map((item) => ({
     topic: item.topic.length > 24 ? `${item.topic.slice(0, 22)}…` : item.topic,
     full: item.topic,
@@ -205,7 +214,11 @@ export default function GapReportPage() {
       <PageHeader
         kicker="Signature diagnosis"
         title="Knowledge gap report"
-        subtitle={`Generated from Diagnostic 4 · ${formatDate(attempts[0].date, { year: undefined })} · ${report.length} topics assessed across 4 subjects`}
+        subtitle={[
+          latestAttempt?.date ? formatDate(latestAttempt.date, { year: undefined }) : null,
+          `${report.length} topics assessed`,
+          subjectCount ? `across ${subjectCount} subject${subjectCount === 1 ? '' : 's'}` : null,
+        ].filter(Boolean).join(' · ')}
         actions={
           <>
             <button onClick={() => window.print()} className="gf-btn-secondary !py-2 text-xs"><Download className="h-3.5 w-3.5" /> Print report</button>
@@ -227,10 +240,10 @@ export default function GapReportPage() {
             </p>
           </div>
           <div className="flex shrink-0 flex-wrap items-center gap-5 rounded-2xl border border-white/15 bg-white/10 p-4 backdrop-blur-xl">
-            <ScoreRing value={progress.knowledgeScore || avgScore} size={116} stroke={9} color="#A5B4FC" label="Overall mastery" />
+            <ScoreRing value={progress.knowledgeScore ?? avgScore} size={116} stroke={9} color="#A5B4FC" label="Overall mastery" />
             <div className="space-y-2.5 text-xs">
-              <div><p className="text-[10px] uppercase tracking-wider text-indigo-300">Change since attempt 1</p><p className="font-bold text-emerald-300">+22 points</p></div>
-              <div><p className="text-[10px] uppercase tracking-wider text-indigo-300">Exam readiness</p><p className="font-bold text-white">Improving</p></div>
+              <div><p className="text-[10px] uppercase tracking-wider text-indigo-300">Change since attempt 1</p><p className="font-bold text-emerald-300">{attempts.length ? `${scoreChange >= 0 ? '+' : ''}${scoreChange} points` : '—'}</p></div>
+              <div><p className="text-[10px] uppercase tracking-wider text-indigo-300">Exam readiness</p><p className="font-bold text-white">{attempts.length ? (avgScore >= 60 ? 'On track' : 'Needs work') : 'Not assessed'}</p></div>
               <div><p className="text-[10px] uppercase tracking-wider text-indigo-300">Next best action</p><p className="font-bold text-white">Study {sorted[0].topic}</p></div>
             </div>
           </div>
@@ -281,10 +294,16 @@ export default function GapReportPage() {
             <p className="text-xs font-semibold text-muted">Improvement velocity</p>
             <TrendingUp className="h-4 w-4 text-emerald-500" />
           </div>
-          <p className="gf-mono mt-3 text-3xl font-bold tracking-tight text-ink">+22%</p>
-          <p className="mt-1 text-[11px] text-muted">42% → 64% over 4 diagnostics</p>
+          <p className="gf-mono mt-3 text-3xl font-bold tracking-tight text-ink">
+            {attemptScores.length ? `${scoreChange >= 0 ? '+' : ''}${scoreChange}%` : '—'}
+          </p>
+          <p className="mt-1 text-[11px] text-muted">
+            {attemptScores.length
+              ? `${firstScore}% → ${latestAttempt?.score ?? avgScore}% over ${attemptScores.length} diagnostic${attemptScores.length === 1 ? '' : 's'}`
+              : 'No diagnostics yet'}
+          </p>
           <div className="mt-3 flex gap-1">
-            {[42, 51, 58, 64].map((value, index) => (
+            {attemptScores.slice(-8).map((value, index) => (
               <div key={index} className="flex-1 rounded-full bg-indigo-100" style={{ height: `${Math.max(6, value / 8)}px`, backgroundColor: `rgba(99,102,241,${0.3 + index * 0.2})` }} />
             ))}
           </div>

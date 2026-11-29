@@ -43,7 +43,6 @@ import {
   StatCard,
   STATUS_META,
 } from '../components/ui';
-import { DEMO_USER } from '../data/demoData';
 
 const countNodes = (nodes) => nodes.reduce((total, node) => (
   total + 1 + (node.children ? countNodes(node.children) : 0)
@@ -102,30 +101,41 @@ export default function DashboardPage() {
   if (!data) {
     return (
       <div>
-        <PageHeader title="Good morning, Alex!" subtitle="Loading your diagnostic overview…" />
+        <PageHeader title="Loading your overview…" subtitle="Preparing your diagnostic summary…" />
         <LoadingBlock />
       </div>
     );
   }
 
-  const firstName = (user?.username || 'Alex').split(' ')[0];
+  const firstName = (user?.name || user?.fullName || user?.username || 'there').split(' ')[0];
   const hour = new Date().getHours();
   const greeting = hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening';
   const { progress, report, plan, materials, topics } = data;
+  const attempts = (progress.attempts || []).map((attempt) => ({
+    ...attempt,
+    label: attempt.label || `Diagnostic ${attempt.id}`,
+    date: attempt.date || attempt.completed_at,
+    score: attempt.score ?? attempt.score_percent ?? 0,
+    correct: attempt.correct ?? attempt.correct_answers ?? 0,
+    total: attempt.total ?? attempt.total_questions ?? 0,
+  }));
   const weakTopics = report.filter((r) => r.status === 'weak');
   const topGaps = [...report].sort((a, b) => b.priorityScore - a.priorityScore).slice(0, 3);
   const tasks = plan?.days?.flatMap((day) => day.sessions.map((session) => ({ ...session, day: day.day, date: day.date }))) || [];
   const upcoming = tasks.slice(0, 4);
-  const score = progress.knowledgeScore || 64;
-  const totalTopics = countNodes(topics) || progress.totalTopics || 42;
-  const streak = 12;
+  const latestScore = attempts.length ? attempts[attempts.length - 1].score : 0;
+  const score = progress.knowledgeScore ?? progress.overall?.knowledgeScore ?? latestScore;
+  const firstScore = attempts.length ? attempts[0].score : score;
+  const scoreDelta = score - firstScore;
+  const totalTopics = countNodes(topics) || progress.totalTopics || progress.overall?.total_topics || 0;
+  const streak = progress.streak || 0;
 
   return (
     <div>
       <PageHeader
         kicker="Student overview"
         title={`${greeting}, ${firstName}!`}
-        subtitle={`You have ${weakTopics.length} knowledge gaps to close before ${DEMO_USER.examDate}. Here's where to focus today.`}
+        subtitle={`You have ${weakTopics.length} knowledge gap${weakTopics.length === 1 ? '' : 's'} to close. Here's where to focus today.`}
         actions={
           <>
             <Link to="/upload" className="gf-btn-secondary"><FileUp className="h-4 w-4" /> Upload material</Link>
@@ -165,11 +175,11 @@ export default function DashboardPage() {
               <div className="space-y-2 text-xs">
                 <div>
                   <p className="text-[10px] uppercase tracking-wider text-indigo-300">Since first test</p>
-                  <p className="flex items-center gap-1 font-bold text-white"><TrendingUp className="h-3.5 w-3.5 text-emerald-300" /> +22 points</p>
+                  <p className="flex items-center gap-1 font-bold text-white"><TrendingUp className="h-3.5 w-3.5 text-emerald-300" /> {attempts.length ? `${scoreDelta >= 0 ? '+' : ''}${scoreDelta} points` : '—'}</p>
                 </div>
                 <div>
                   <p className="text-[10px] uppercase tracking-wider text-indigo-300">Exam readiness</p>
-                  <p className="font-bold text-white">On track</p>
+                  <p className="font-bold text-white">{attempts.length ? (score >= 60 ? 'On track' : 'Needs work') : 'Not assessed'}</p>
                 </div>
               </div>
             </div>
@@ -205,7 +215,15 @@ export default function DashboardPage() {
       {/* Stats */}
       <div className="mb-7 grid grid-cols-2 gap-4 xl:grid-cols-4">
         <StatCard label="Topics analyzed" value={totalTopics} icon={BookOpenCheck} tone="indigo" hint={`${materials.length} sources indexed`} />
-        <StatCard label="Knowledge score" value={score} suffix="%" delta="+22 pts" icon={Target} tone="emerald" hint="Across 4 diagnostics" />
+        <StatCard
+          label="Knowledge score"
+          value={score}
+          suffix="%"
+          delta={attempts.length ? `${scoreDelta >= 0 ? '+' : ''}${scoreDelta} pts` : undefined}
+          icon={Target}
+          tone="emerald"
+          hint={`Across ${attempts.length} diagnostic${attempts.length === 1 ? '' : 's'}`}
+        />
         <StatCard label="Topics to improve" value={weakTopics.length} icon={TrendingUp} tone="red" hint="High exam priority" />
         <StatCard label="Study streak" value={streak} suffix="days" icon={Flame} tone="amber" hint="Keep it going!" />
       </div>
@@ -317,7 +335,7 @@ export default function DashboardPage() {
                   </tr>
                 </thead>
                 <tbody>
-                  {(progress.attempts || []).slice(0, 4).map((attempt) => (
+                  {attempts.slice(0, 4).map((attempt) => (
                     <tr key={attempt.id} className="border-t border-slate-100">
                       <td className="px-4 py-3 font-semibold text-ink">{attempt.label || `Diagnostic ${attempt.id}`}</td>
                       <td className="hidden px-4 py-3 text-muted sm:table-cell">{new Date(attempt.date).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}</td>
@@ -375,7 +393,7 @@ export default function DashboardPage() {
               {[
                 { label: 'Material uploaded', done: materials.length > 0, to: '/upload' },
                 { label: 'Topic map built', done: topics.length > 0, to: '/topic-map' },
-                { label: 'Diagnostic completed', done: (progress.attempts || []).length > 0, to: '/quiz' },
+                { label: 'Diagnostic completed', done: attempts.length > 0, to: '/quiz' },
                 { label: 'Gap report reviewed', done: report.length > 0, to: '/gap-report' },
                 { label: 'Revision plan active', done: !!plan, to: '/revision-plan' },
               ].map((step) => (

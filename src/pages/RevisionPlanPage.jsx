@@ -29,7 +29,6 @@ import {
   StatusBadge,
   Toast,
 } from '../components/ui';
-import { gapReport } from '../data/demoData';
 
 export default function RevisionPlanPage() {
   const [plan, setPlan] = useState(null);
@@ -49,7 +48,7 @@ export default function RevisionPlanPage() {
     ]).then(([planRes, tasksRes, reportRes]) => {
       setPlan(planRes.data.plan);
       setCompleted(tasksRes.data.completed || {});
-      setReport(reportRes.data.gap_report || gapReport);
+      setReport(reportRes.data.gap_report || []);
     }).finally(() => setLoading(false));
   }, []);
 

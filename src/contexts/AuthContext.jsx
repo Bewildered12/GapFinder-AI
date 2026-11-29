@@ -105,15 +105,12 @@ export function AuthProvider({ children }) {
   };
 
   const resetDemo = () => {
-    // Always clear saved demo data. Only restore the sample persona when the
-    // user is actually in demo mode, so a live account stays signed in.
-    const inDemoMode = isDemoMode();
+    // Reset belongs to the demo workspace only; live accounts never see it.
+    if (!isDemoMode()) return;
     resetDemoState();
-    if (inDemoMode) {
-      setDemoMode(true);
-      setDemo(true);
-      setUser(DEMO_USER);
-    }
+    setDemoMode(true);
+    setDemo(true);
+    setUser(DEMO_USER);
   };
 
   return (

@@ -11,9 +11,8 @@ import {
   Sparkles,
   X,
 } from 'lucide-react';
-import { explainTopic } from '../api';
+import { explainTopic, getGapReport } from '../api';
 import { StatusBadge } from './ui';
-import { chatSuggestions } from '../data/demoData';
 
 function formatSource(source) {
   const parts = [source.file || source.filename];
@@ -29,10 +28,23 @@ export default function FloatingAssistant({ hidden = false }) {
   const [query, setQuery] = useState('');
   const [messages, setMessages] = useState([]);
   const [loading, setLoading] = useState(false);
+  const [suggestions, setSuggestions] = useState([]);
   const scrollRef = useRef(null);
   const inputRef = useRef(null);
   const panelRef = useRef(null);
   const buttonRef = useRef(null);
+
+  // Suggestions come from the active workspace's own gap report.
+  useEffect(() => {
+    getGapReport()
+      .then((res) => setSuggestions(
+        (res.data.gap_report || [])
+          .filter((item) => item.topic)
+          .slice(0, 4)
+          .map((item) => ({ label: item.topic, query: `Explain ${item.topic}` })),
+      ))
+      .catch(() => setSuggestions([]));
+  }, []);
 
   // The full-page assistant is already open here, so avoid showing two chats.
   useEffect(() => {
@@ -135,7 +147,7 @@ export default function FloatingAssistant({ hidden = false }) {
                   Ask anything about your notes — answers come only from your uploaded material.
                 </p>
                 <div className="mt-4 space-y-1.5 text-left">
-                  {chatSuggestions.map((suggestion) => (
+                  {suggestions.map((suggestion) => (
                     <button
                       key={suggestion.label}
                       onClick={() => send(suggestion.query)}

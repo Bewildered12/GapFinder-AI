@@ -63,6 +63,8 @@ const pageTitles = {
   '/settings': 'Settings',
 };
 
+const pageItems = Object.entries(pageTitles).map(([path, label]) => ({ label, path, group: 'Pages' }));
+
 function Dropdown({ open, onClose, children, className = '' }) {
   const ref = useRef(null);
   useEffect(() => {
@@ -110,16 +112,18 @@ export default function Layout() {
 
   const results = useMemo(() => {
     const term = query.trim().toLowerCase();
-    if (!term) return searchItems.slice(0, 6);
-    return searchItems.filter((item) => item.label.toLowerCase().includes(term)).slice(0, 8);
-  }, [query]);
+    const items = demo ? [...pageItems, ...searchItems] : pageItems;
+    if (!term) return items.slice(0, 6);
+    return items.filter((item) => item.label.toLowerCase().includes(term)).slice(0, 8);
+  }, [query, demo]);
 
   const handleLogout = async () => {
     await logout();
     navigate('/login');
   };
 
-  const unread = notifications.filter((n) => n.unread).length && !readNotifications;
+  const activeNotifications = demo ? notifications : [];
+  const unread = activeNotifications.filter((n) => n.unread).length && !readNotifications;
   const initials = user?.initials || user?.username?.[0]?.toUpperCase() || 'A';
 
   return (
@@ -251,7 +255,7 @@ export default function Layout() {
                     </button>
                   </div>
                   <div className="max-h-80 overflow-y-auto">
-                    {notifications.map((item) => (
+                    {activeNotifications.length ? activeNotifications.map((item) => (
                       <div key={item.id} className="flex gap-3 border-b border-slate-50 px-4 py-3 last:border-0">
                         <div className={`mt-0.5 grid h-8 w-8 shrink-0 place-items-center rounded-lg ${item.unread && !readNotifications ? 'bg-indigo-50 text-indigo-600' : 'bg-slate-100 text-slate-500'}`}>
                           {item.icon === 'calendar' ? <CalendarDays className="h-4 w-4" /> : item.icon === 'file' ? <FileStack className="h-4 w-4" /> : <Sparkles className="h-4 w-4" />}
@@ -262,7 +266,9 @@ export default function Layout() {
                           <p className="mt-1 text-[10px] text-slate-400">{item.time}</p>
                         </div>
                       </div>
-                    ))}
+                    )) : (
+                      <p className="px-4 py-6 text-center text-xs text-muted">You’re all caught up.</p>
+                    )}
                   </div>
                 </div>
               </Dropdown>
@@ -280,7 +286,7 @@ export default function Layout() {
               <Dropdown open={openMenu === 'help'} onClose={() => setOpenMenu(null)} className="w-[286px]">
                 <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white p-2 shadow-xl">
                   <p className="px-2 py-2 text-xs font-bold uppercase tracking-wider text-slate-400">How it works</p>
-                  {searchItems.slice(2, 8).map((item) => (
+                  {pageItems.slice(0, 6).map((item) => (
                     <button
                       key={item.label}
                       onClick={() => { navigate(item.path); setOpenMenu(null); }}

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import ReactMarkdown from 'react-markdown';
 import {
@@ -11,35 +11,58 @@ import {
   MessageSquareText,
   Send,
   Sparkles,
-  Target,
 } from 'lucide-react';
-import { explainTopic } from '../api';
+import { explainTopic, getGapReport, getMaterials } from '../api';
 import {
   Card,
   PageHeader,
   SectionHeader,
   StatusBadge,
 } from '../components/ui';
-import { chatSuggestions, materials, SUBJECTS, topicTree } from '../data/demoData';
-
-const topicsBySubject = {
-  'Network Theory': ["Kirchhoff's Laws", 'Network Theorems', 'Transient Analysis'],
-  'Analog Electronics': ['Diode Circuits', 'BJT Amplifiers', 'Op-Amp Circuits'],
-  'Digital Communication': ['Sampling & Quantization', 'Digital Modulation', 'Hamming Code'],
-  'Signals & Systems': ['Fourier Transform', 'LTI Systems', 'Z-Transform'],
-};
 
 export default function ExplainPage() {
   const [query, setQuery] = useState('');
   const [messages, setMessages] = useState([]);
   const [loading, setLoading] = useState(false);
-  const [subject, setSubject] = useState('Network Theory');
-  const [topic, setTopic] = useState("Kirchhoff's Laws");
+  const [materials, setMaterials] = useState([]);
+  const [report, setReport] = useState([]);
+  const [subject, setSubject] = useState('');
+  const [topic, setTopic] = useState('');
   const scrollRef = useRef(null);
 
   useEffect(() => {
     if (scrollRef.current) scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
   }, [messages, loading]);
+
+  useEffect(() => {
+    Promise.all([
+      getMaterials().catch(() => ({ data: { materials: [] } })),
+      getGapReport().catch(() => ({ data: { gap_report: [] } })),
+    ]).then(([materialsRes, reportRes]) => {
+      setMaterials(materialsRes.data.materials || []);
+      setReport(reportRes.data.gap_report || []);
+    });
+  }, []);
+
+  const topicsBySubject = useMemo(() => report.reduce((groups, item) => {
+    if (!item.topic) return groups;
+    const groupName = item.subject || 'Your topics';
+    groups[groupName] = groups[groupName] || [];
+    if (!groups[groupName].includes(item.topic)) groups[groupName].push(item.topic);
+    return groups;
+  }, {}), [report]);
+  const subjectNames = Object.keys(topicsBySubject);
+  const suggestions = report
+    .filter((item) => item.topic)
+    .slice(0, 4)
+    .map((item) => ({ label: item.topic, query: `Explain ${item.topic}` }));
+
+  useEffect(() => {
+    if (subject || !subjectNames.length) return;
+    const first = subjectNames[0];
+    setSubject(first);
+    setTopic(topicsBySubject[first][0]);
+  }, [subject, subjectNames, topicsBySubject]);
 
   const send = async (text = query) => {
     const value = text.trim();
@@ -69,7 +92,7 @@ export default function ExplainPage() {
     }
   };
 
-  const related = messages.filter((m) => m.role === 'assistant' && m.related?.length).at(-1)?.related || topicsBySubject[subject];
+  const related = messages.filter((m) => m.role === 'assistant' && m.related?.length).at(-1)?.related || topicsBySubject[subject] || [];
 
   return (
     <div>
@@ -100,7 +123,7 @@ export default function ExplainPage() {
                   Choose a topic or ask a question. The assistant retrieves the relevant passages from your material and cites them.
                 </p>
                 <div className="mt-6 grid gap-2 text-left sm:grid-cols-2">
-                  {chatSuggestions.map((suggestion) => (
+                  {suggestions.map((suggestion) => (
                     <button key={suggestion.label} onClick={() => send(suggestion.query)} className="group flex items-center gap-2.5 rounded-xl border border-slate-200 bg-white p-3 text-left transition hover:border-indigo-300 hover:shadow-sm">
                       <Lightbulb className="h-4 w-4 shrink-0 text-indigo-500" />
                       <span className="flex-1 text-[11px] font-semibold text-slate-700">{suggestion.label}</span>
@@ -187,8 +210,20 @@ export default function ExplainPage() {
             <div className="space-y-3">
               <div>
                 <label className="gf-label" htmlFor="subject">Subject</label>
-                <select id="subject" value={subject} onChange={(event) => { setSubject(event.target.value); setTopic(topicsBySubject[event.target.value][0]); }} className="gf-input">
-                  {SUBJECTS.map((item) => <option key={item.id} value={item.name}>{item.name}</option>)}
+                <select
+                  id="subject"
+                  value={subject}
+                  disabled={!subjectNames.length}
+                  onChange={(event) => {
+                    const nextSubject = event.target.value;
+                    setSubject(nextSubject);
+                    setTopic(topicsBySubject[nextSubject]?.[0] || '');
+                  }}
+                  className="gf-input"
+                >
+                  {subjectNames.length
+                    ? subjectNames.map((name) => <option key={name} value={name}>{name}</option>)
+                    : <option value="">Upload a syllabus first</option>}
                 </select>
               </div>
               <div>
@@ -197,7 +232,7 @@ export default function ExplainPage() {
                   {(topicsBySubject[subject] || []).map((item) => <option key={item} value={item}>{item}</option>)}
                 </select>
               </div>
-              <button onClick={() => send(`Explain ${topic}`)} className="gf-btn-indigo w-full !py-2.5 text-xs"><Sparkles className="h-3.5 w-3.5" /> Explain “{topic}”</button>
+              <button onClick={() => send(`Explain ${topic}`)} disabled={!topic} className="gf-btn-indigo w-full !py-2.5 text-xs disabled:opacity-50"><Sparkles className="h-3.5 w-3.5" /> {topic ? `Explain “${topic}”` : 'Choose a topic'}</button>
             </div>
           </Card>
 
@@ -213,15 +248,17 @@ export default function ExplainPage() {
           <Card className="p-5">
             <SectionHeader title="Available sources" description="Only these documents are used" />
             <div className="space-y-2">
-              {materials.slice(0, 5).map((item) => (
+              {materials.length ? materials.slice(0, 5).map((item) => (
                 <div key={item.id} className="flex items-start gap-2.5 rounded-lg border border-slate-100 bg-slate-50/60 p-2.5">
                   <FileText className="mt-0.5 h-3.5 w-3.5 shrink-0 text-indigo-500" />
                   <div className="min-w-0">
                     <p className="truncate text-[11px] font-semibold text-ink">{item.filename}</p>
-                    <p className="text-[10px] text-slate-400">{item.typeLabel} · {item.chunkCount} chunks</p>
+                    <p className="text-[10px] text-slate-400">{item.typeLabel || item.materialType} · {item.chunkCount} chunks</p>
                   </div>
                 </div>
-              ))}
+              )) : (
+                <p className="text-xs leading-relaxed text-muted">No sources uploaded yet. Add material to get grounded answers.</p>
+              )}
             </div>
             <Link to="/upload" className="mt-3 flex items-center gap-1 text-[11px] font-semibold text-indigo-600 hover:text-indigo-800">Manage sources <ArrowRight className="h-3 w-3" /></Link>
           </Card>

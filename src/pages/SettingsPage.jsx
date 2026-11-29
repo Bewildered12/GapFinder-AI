@@ -91,37 +91,45 @@ export default function SettingsPage() {
 
   return (
     <div>
-      <PageHeader kicker="Workspace preferences" title="Settings" subtitle="Manage your profile, learning preferences and demo workspace." />
+      <PageHeader kicker="Workspace preferences" title="Settings" subtitle="Manage your profile and learning preferences." />
 
       <div className="grid gap-5 lg:grid-cols-[1.4fr_1fr]">
         <div className="space-y-5">
           <Card className="p-6">
-            <SectionHeader title="Student profile" description="Your demo academic profile" />
+            <SectionHeader title="Student profile" description={demo ? 'Your demo academic profile' : 'Your account profile'} />
             <div className="flex flex-wrap items-center gap-4 rounded-xl border border-slate-100 bg-slate-50/60 p-4">
               <div className="grid h-14 w-14 place-items-center rounded-2xl bg-gradient-to-br from-indigo-500 to-violet-500 text-lg font-bold text-white shadow-md">
-                {user?.initials || 'AM'}
+                {user?.initials || user?.username?.[0]?.toUpperCase() || 'S'}
               </div>
               <div className="min-w-0 flex-1">
-                <p className="text-base font-bold text-ink">{user?.username || DEMO_USER.username}</p>
-                <p className="text-xs text-muted">{user?.email || DEMO_USER.email}</p>
+                <p className="text-base font-bold text-ink">{user?.name || user?.username || 'Student'}</p>
+                <p className="text-xs text-muted">{user?.email || 'No email on file'}</p>
                 <div className="mt-2 flex flex-wrap gap-2">
-                  <span className="gf-badge-indigo"><GraduationCap className="h-3 w-3" /> {DEMO_USER.program}</span>
-                  <span className="gf-badge-neutral">{DEMO_USER.semester}</span>
-                  {demo && <StatusBadge status="medium" label="Demo account" />}
+                  {demo ? (
+                    <>
+                      <span className="gf-badge-indigo"><GraduationCap className="h-3 w-3" /> {DEMO_USER.program}</span>
+                      <span className="gf-badge-neutral">{DEMO_USER.semester}</span>
+                      <StatusBadge status="medium" label="Demo account" />
+                    </>
+                  ) : (
+                    <span className="gf-badge-neutral">{user?.provider === 'google' ? 'Google account' : 'Password account'}</span>
+                  )}
                 </div>
               </div>
             </div>
-            <div className="mt-4 grid gap-3 sm:grid-cols-2">
-              {[
-                { label: 'Target examination', value: DEMO_USER.exam },
-                { label: 'Exam date', value: DEMO_USER.examDate },
-              ].map((item) => (
-                <div key={item.label} className="rounded-xl border border-slate-200 p-3.5">
-                  <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">{item.label}</p>
-                  <p className="mt-1 text-xs font-semibold text-ink">{item.value}</p>
-                </div>
-              ))}
-            </div>
+            {demo && (
+              <div className="mt-4 grid gap-3 sm:grid-cols-2">
+                {[
+                  { label: 'Target examination', value: DEMO_USER.exam },
+                  { label: 'Exam date', value: DEMO_USER.examDate },
+                ].map((item) => (
+                  <div key={item.label} className="rounded-xl border border-slate-200 p-3.5">
+                    <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">{item.label}</p>
+                    <p className="mt-1 text-xs font-semibold text-ink">{item.value}</p>
+                  </div>
+                ))}
+              </div>
+            )}
           </Card>
 
           <Card className="p-6">
@@ -165,13 +173,17 @@ export default function SettingsPage() {
           <Card className="p-6">
             <SectionHeader title="Subjects in your syllabus" description="Used to organise your topic map" />
             <div className="grid gap-2 sm:grid-cols-2">
-              {SUBJECTS.map((subject) => (
+              {demo ? SUBJECTS.map((subject) => (
                 <div key={subject.id} className="flex items-center gap-3 rounded-xl border border-slate-100 bg-slate-50/60 p-3">
                   <div className="grid h-8 w-8 place-items-center rounded-lg bg-white text-indigo-600 shadow-sm ring-1 ring-slate-200"><BookOpen className="h-4 w-4" /></div>
                   <div className="min-w-0 flex-1"><p className="text-xs font-semibold text-ink">{subject.name}</p><p className="text-[10px] text-slate-400">{subject.code}</p></div>
                   <span className="gf-badge-neutral">{subject.weightage}%</span>
                 </div>
-              ))}
+              )) : (
+                <p className="text-xs leading-relaxed text-muted sm:col-span-2">
+                  Upload a syllabus to build your topic map. Your subjects will appear there.
+                </p>
+              )}
             </div>
           </Card>
 
@@ -213,9 +225,8 @@ export default function SettingsPage() {
                   : `Signed in as ${user?.email || user?.username || 'your account'}. Your uploads, quizzes, and plans are stored with this account.`}
               </p>
             </div>
-            <button onClick={reset} className="gf-btn-secondary mt-4 w-full !py-2.5 text-xs"><RefreshCw className="h-3.5 w-3.5" /> Reset demo data</button>
-            {!demo && (
-              <p className="mt-1.5 text-[10px] leading-relaxed text-slate-400">Clears saved demo data from this browser only. Your account stays signed in.</p>
+            {demo && (
+              <button onClick={reset} className="gf-btn-secondary mt-4 w-full !py-2.5 text-xs"><RefreshCw className="h-3.5 w-3.5" /> Reset demo data</button>
             )}
             <button onClick={signOut} className="gf-btn-danger mt-2 w-full !py-2.5 text-xs"><LogOut className="h-3.5 w-3.5" /> {demo ? 'Exit demo workspace' : 'Sign out'}</button>
           </Card>
