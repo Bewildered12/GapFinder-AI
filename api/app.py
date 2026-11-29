@@ -991,19 +991,30 @@ def rag_info():
 # ---------------------------------------------------------------------------
 # DB Init
 # ---------------------------------------------------------------------------
+def user_column_statements(dialect_name):
+    """Return dialect-safe migrations for newer auth columns."""
+    boolean_default = "FALSE" if dialect_name == "postgresql" else "0"
+    return [
+        ("full_name", "ALTER TABLE users ADD COLUMN full_name VARCHAR(120)"),
+        ("phone", "ALTER TABLE users ADD COLUMN phone VARCHAR(30)"),
+        (
+            "email_verified",
+            f"ALTER TABLE users ADD COLUMN email_verified BOOLEAN NOT NULL DEFAULT {boolean_default}",
+        ),
+        (
+            "auth_provider",
+            "ALTER TABLE users ADD COLUMN auth_provider VARCHAR(20) NOT NULL DEFAULT 'password'",
+        ),
+        ("google_sub", "ALTER TABLE users ADD COLUMN google_sub VARCHAR(255)"),
+    ]
+
+
 def ensure_user_columns():
     """Add newer auth columns to databases created by older builds."""
     inspector = inspect(db.engine)
     existing = {column["name"] for column in inspector.get_columns("users")}
-    statements = {
-        "full_name": "ALTER TABLE users ADD COLUMN full_name VARCHAR(120)",
-        "phone": "ALTER TABLE users ADD COLUMN phone VARCHAR(30)",
-        "email_verified": "ALTER TABLE users ADD COLUMN email_verified BOOLEAN NOT NULL DEFAULT 0",
-        "auth_provider": "ALTER TABLE users ADD COLUMN auth_provider VARCHAR(20) NOT NULL DEFAULT 'password'",
-        "google_sub": "ALTER TABLE users ADD COLUMN google_sub VARCHAR(255)",
-    }
     with db.engine.begin() as connection:
-        for name, statement in statements.items():
+        for name, statement in user_column_statements(db.engine.dialect.name):
             if name not in existing:
                 connection.execute(text(statement))
 

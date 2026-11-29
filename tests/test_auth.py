@@ -95,3 +95,15 @@ def test_google_requires_configuration(auth_client):
     response = auth_client.post("/api/auth/google", json={"id_token": "fake"})
     assert response.status_code == 503
     assert "GOOGLE_CLIENT_ID" in response.get_json()["error"]
+
+
+def test_postgres_migration_uses_boolean_default(monkeypatch, tmp_path):
+    monkeypatch.setenv("DATABASE_URL", f"sqlite:///{tmp_path / 'migration.db'}")
+    monkeypatch.setenv("GOOGLE_CLIENT_ID", "")
+    sys.modules.pop("app", None)
+    try:
+        module = importlib.import_module("app")
+        statements = dict(module.user_column_statements("postgresql"))
+        assert statements["email_verified"].endswith("BOOLEAN NOT NULL DEFAULT FALSE")
+    finally:
+        sys.modules.pop("app", None)
