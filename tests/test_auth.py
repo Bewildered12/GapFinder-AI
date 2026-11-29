@@ -21,7 +21,12 @@ def auth_client(monkeypatch, tmp_path):
     sys.modules.pop("app", None)
 
 
-def profile(username="alex_morgan", email="alex@example.edu", phone="+91 98765 43210"):
+def profile(
+    username="alex_morgan",
+    email="alex@example.edu",
+    phone="+91 98765 43210",
+    roll_number="ECE-2026-042",
+):
     return {
         "name": "Alex Morgan",
         "username": username,
@@ -29,6 +34,8 @@ def profile(username="alex_morgan", email="alex@example.edu", phone="+91 98765 4
         "email": email,
         "password": "study-gaps-2026",
         "confirmPassword": "study-gaps-2026",
+        "role": "student",
+        "rollNumber": roll_number,
     }
 
 
@@ -149,7 +156,7 @@ def test_duplicate_mobile_number_is_rejected(auth_client):
         json={"token": challenge["token"], "otp": challenge["devOtp"]},
     ).status_code == 201
 
-    second = profile(username="second_student", email="second@example.edu")
+    second = profile(username="second_student", email="second@example.edu", roll_number="ECE-2026-099")
     response = auth_client.post("/api/auth/register/start", json=second)
     assert response.status_code == 409
     assert response.get_json()["error"] == "Mobile number is already registered."
@@ -187,7 +194,7 @@ def test_profile_phone_update_validates_and_checks_duplicates(auth_client):
 
     first = profile()
     assert auth_client.post("/api/auth/register", json=first).status_code == 201
-    second = profile(username="second_student", email="second@example.edu", phone="+91 90000 11111")
+    second = profile(username="second_student", email="second@example.edu", roll_number="ECE-2026-099", phone="+91 90000 11111")
     assert auth_client.post("/api/auth/register", json=second).status_code == 201
 
     # Registration signs in the newest user, so return to the first account.
@@ -208,6 +215,160 @@ def test_profile_phone_update_validates_and_checks_duplicates(auth_client):
     assert cleared.get_json()["user"]["phone"] == ""
 
 
+def test_profile_name_username_and_phone_can_be_updated(auth_client):
+    assert auth_client.patch("/api/auth/me", json={"name": "New Name"}).status_code == 401
+
+    assert auth_client.post("/api/auth/register", json=profile()).status_code == 201
+    updated = auth_client.patch("/api/auth/me", json={
+        "name": "Jordan Lee",
+        "username": "alex_morgan_2026",
+        "phone": "+91 90000 33333",
+    })
+    assert updated.status_code == 200
+    user = updated.get_json()["user"]
+    assert user["name"] == "Jordan Lee"
+    assert user["fullName"] == "Jordan Lee"
+    assert user["username"] == "alex_morgan_2026"
+    assert user["initials"] == "JL"
+    assert user["phone"] == "+91 90000 33333"
+
+    me = auth_client.get("/api/auth/me").get_json()["user"]
+    assert me["name"] == "Jordan Lee"
+    assert me["username"] == "alex_morgan_2026"
+
+    # Omitted fields keep their current values.
+    partial = auth_client.patch("/api/auth/me", json={"name": "Alex Morgan"})
+    assert partial.status_code == 200
+    assert partial.get_json()["user"]["name"] == "Alex Morgan"
+    assert partial.get_json()["user"]["username"] == "alex_morgan_2026"
+    assert partial.get_json()["user"]["phone"] == "+91 90000 33333"
+
+
+def test_profile_update_validates_name_username_and_duplicates(auth_client):
+    assert auth_client.post("/api/auth/register", json=profile()).status_code == 201
+    other = profile(username="second_student", email="second@example.edu", roll_number="ECE-2026-099", phone="+91 90000 11111")
+    assert auth_client.post("/api/auth/register", json=other).status_code == 201
+
+    # Registration signs in the newest user, so return to the first account.
+    assert auth_client.post("/api/auth/login", json={
+        "username": profile()["username"],
+        "password": profile()["password"],
+    }).status_code == 200
+
+    assert auth_client.patch("/api/auth/me", json={"name": "A"}).status_code == 400
+    assert auth_client.patch("/api/auth/me", json={"username": "bad name"}).status_code == 400
+
+    duplicate = auth_client.patch("/api/auth/me", json={"username": other["username"]})
+    assert duplicate.status_code == 409
+    assert duplicate.get_json()["error"] == "Username is already registered."
+
+    assert auth_client.get("/api/auth/me").get_json()["user"]["username"] == profile()["username"]
+
+
+def test_profile_id_numbers_can_be_updated_and_validated(auth_client):
+    student = profile()
+    assert auth_client.post("/api/auth/register", json=student).status_code == 201
+
+    updated = auth_client.patch("/api/auth/me", json={"rollNumber": "ECE-2026-777"})
+    assert updated.status_code == 200
+    assert updated.get_json()["user"]["rollNumber"] == "ECE-2026-777"
+    assert auth_client.patch("/api/auth/me", json={"rollNumber": ""}).status_code == 400
+
+    other = profile(
+        username="second_student",
+        email="second@example.edu",
+        phone="+91 90000 55555",
+        roll_number="ECE-2026-888",
+    )
+    assert auth_client.post("/api/auth/register", json=other).status_code == 201
+    assert auth_client.post("/api/auth/login", json={
+        "username": student["username"],
+        "password": student["password"],
+    }).status_code == 200
+    duplicate = auth_client.patch("/api/auth/me", json={"rollNumber": other["rollNumber"]})
+    assert duplicate.status_code == 409
+    assert duplicate.get_json()["error"] == "Roll number is already registered."
+
+    teacher = {
+        **profile(username="teacher_one", email="teacher@example.edu", phone="+91 90000 44444", roll_number=""),
+        "role": "teacher",
+        "teacherIdNumber": "FAC-ECE-014",
+    }
+    assert auth_client.post("/api/auth/register", json=teacher).status_code == 201
+    teacher_update = auth_client.patch("/api/auth/me", json={"teacherIdNumber": "FAC-ECE-099"})
+    assert teacher_update.status_code == 200
+    assert teacher_update.get_json()["user"]["teacherIdNumber"] == "FAC-ECE-099"
+
+
+def test_change_password_validates_and_updates_credentials(auth_client):
+    password_payload = {
+        "current_password": profile()["password"],
+        "new_password": "new-password-2026",
+        "confirm_password": "new-password-2026",
+    }
+    assert auth_client.post("/api/auth/me/password", json=password_payload).status_code == 401
+    assert auth_client.post("/api/auth/register", json=profile()).status_code == 201
+
+    wrong = auth_client.post("/api/auth/me/password", json={
+        **password_payload,
+        "current_password": "not-the-password",
+    })
+    assert wrong.status_code == 400
+    assert wrong.get_json()["error"] == "Current password is incorrect."
+
+    mismatch = auth_client.post("/api/auth/me/password", json={
+        **password_payload,
+        "confirm_password": "different-2026",
+    })
+    assert mismatch.status_code == 400
+    assert mismatch.get_json()["error"] == "Passwords do not match."
+
+    assert auth_client.post("/api/auth/me/password", json={
+        **password_payload,
+        "new_password": "short",
+        "confirm_password": "short",
+    }).status_code == 400
+
+    unchanged = auth_client.post("/api/auth/me/password", json={
+        **password_payload,
+        "new_password": profile()["password"],
+        "confirm_password": profile()["password"],
+    })
+    assert unchanged.status_code == 400
+
+    assert auth_client.post("/api/auth/me/password", json=password_payload).status_code == 200
+    assert auth_client.get("/api/auth/me").status_code == 200
+    assert auth_client.post("/api/auth/login", json={
+        "username": profile()["username"],
+        "password": profile()["password"],
+    }).status_code == 401
+    assert auth_client.post("/api/auth/login", json={
+        "username": profile()["username"],
+        "password": "new-password-2026",
+    }).status_code == 200
+
+
+def test_google_account_cannot_change_password(auth_client, monkeypatch):
+    monkeypatch.setenv("GOOGLE_CLIENT_ID", "test-client-id")
+    from google.oauth2 import id_token as google_id_token
+
+    monkeypatch.setattr(google_id_token, "verify_oauth2_token", lambda *args, **kwargs: {
+        "sub": "google-password-test",
+        "email": "google.password@example.edu",
+        "email_verified": True,
+        "name": "Google Student",
+    })
+    assert auth_client.post("/api/auth/google", json={"id_token": "fake"}).status_code == 200
+
+    response = auth_client.post("/api/auth/me/password", json={
+        "current_password": "anything",
+        "new_password": "new-password-2026",
+        "confirm_password": "new-password-2026",
+    })
+    assert response.status_code == 400
+    assert "Google" in response.get_json()["error"]
+
+
 def test_delete_account_is_soft_and_restored_by_login(auth_client, tmp_path):
     assert auth_client.delete("/api/auth/me").status_code == 401
 
@@ -218,7 +379,7 @@ def test_delete_account_is_soft_and_restored_by_login(auth_client, tmp_path):
 
     first = profile()
     assert auth_client.post("/api/auth/register", json=first).status_code == 201
-    other = profile(username="other_student", email="other@example.edu", phone="+91 90000 22222")
+    other = profile(username="other_student", email="other@example.edu", phone="+91 90000 22222", roll_number="ECE-2026-100")
     assert auth_client.post("/api/auth/register", json=other).status_code == 201
     assert auth_client.post("/api/auth/login", json={
         "username": first["username"],
@@ -281,6 +442,7 @@ def test_expired_deleted_account_is_purged_on_next_request(auth_client, monkeypa
         username="other_student",
         email="other@example.edu",
         phone="+91 90000 22222",
+        roll_number="ECE-2026-100",
     )).status_code == 201
     assert auth_client.post("/api/auth/login", json={
         "username": first["username"],

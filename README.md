@@ -59,12 +59,12 @@ RAG grounding and diagnosis are core capabilities inside a broader study workspa
 - **Gap report** that ranks topics by weakness and exam frequency, explains *why* each topic is at risk, and recommends the next action.
 - **Personalized revision plan** with day-by-day sessions, priority labels, and completion tracking.
 - **Progress analytics** with interactive score trends, topic-level movement, and attempt history.
-- **Account system** with full profile sign-up, Google sign-in, saved materials, quizzes, and plans. Google accounts can add a mobile number later in Settings, and deletion has a 7-day grace period during which signing in restores the account.
+- **Account system** with full profile sign-up, Google sign-in, saved materials, quizzes, and plans. Students sign up with a roll number and teachers with a staff ID; Settings lets you edit your name, username, mobile number, role-specific ID, class/course, and semester, and change your password after confirming the current one. Google accounts can add a mobile number later, and deletion has a 7-day grace period during which signing in restores the account.
 - **Demo workspace** with realistic ECE sample data for exploring every screen without setup.
 - **Polished UI shell** with a persistent grouped sidebar, mobile drawer, sticky top bar, notifications, help, profile menu, and `⌘K` / `Ctrl+K` command palette.
 - **Floating AI study assistant** available on student pages, with cited answers and a link to the full chat view.
 - **Teacher classes** with generated join codes. Students enter the code in Settings; teachers see only class-wide topic averages, weak/medium/strong counts, exam frequency, and revision priorities.
-- **Settings page** for profile context, adding or updating a mobile number, joining a class (students), learning preferences, demo reset, sign-out, and account deletion with a 7-day restore window.
+- **Settings page** for editing your profile and password, joining a class (students), learning preferences, demo reset, sign-out, and account deletion with a 7-day restore window.
 
 ## Roadmap (later additions)
 

@@ -28,6 +28,8 @@ def register(client, username, role="student"):
         "password": "study-gaps-2026",
         "confirmPassword": "study-gaps-2026",
         "role": role,
+        "rollNumber": f"ROLL-{username}"[:40] if role == "student" else "",
+        "teacherIdNumber": f"FAC-{username}"[:40] if role == "teacher" else "",
     })
 
 

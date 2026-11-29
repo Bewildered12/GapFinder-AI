@@ -52,8 +52,9 @@ function TopicRow({ node, depth = 0, expanded, toggle, statusFilter, query }) {
   const isOpen = expanded[node.id] ?? depth < 2;
   const hasChildren = !!node.children?.length;
   const matches = !statusFilter || status === statusFilter;
-  const searchMatch = !query || node.name.toLowerCase().includes(query.toLowerCase())
-    || node.children?.some((child) => child.name.toLowerCase().includes(query.toLowerCase()));
+  const matchesName = (item) => (item.name || '').toLowerCase().includes(query.toLowerCase());
+  const searchMatch = !query || matchesName(node)
+    || node.children?.some(matchesName);
 
   if (!matches || !searchMatch) return null;
 
@@ -222,23 +223,33 @@ export default function TopicMapPage() {
 
           <div className="grid gap-5 xl:grid-cols-[1.6fr_1fr]">
             <div className="space-y-4">
-              {tree.map((subject) => (
-                <Card key={subject.id} className="overflow-hidden p-0">
-                  <div className="flex flex-wrap items-center gap-3 border-b border-slate-100 bg-gradient-to-r from-slate-50/90 to-white px-5 py-4">
-                    <div className="grid h-10 w-10 place-items-center rounded-xl bg-navy text-white"><BookOpen className="h-4 w-4" /></div>
-                    <div className="min-w-0 flex-1">
-                      <h2 className="text-sm font-bold text-ink">{subject.name}</h2>
-                      <p className="text-[11px] text-muted">{subject.code} · {subject.children.length} chapters · {subject.weightage}% of exam</p>
+              {tree.map((subject) => {
+                const sections = subject.children || [];
+                const sectionLabel = sections.some((node) => node.kind === 'topic') ? 'topics' : 'chapters';
+                const subtitle = [
+                  subject.code,
+                  `${sections.length} ${sectionLabel}`,
+                  subject.weightage ? `${subject.weightage}% of exam` : null,
+                ].filter(Boolean).join(' · ');
+
+                return (
+                  <Card key={subject.id} className="overflow-hidden p-0">
+                    <div className="flex flex-wrap items-center gap-3 border-b border-slate-100 bg-gradient-to-r from-slate-50/90 to-white px-5 py-4">
+                      <div className="grid h-10 w-10 place-items-center rounded-xl bg-navy text-white"><BookOpen className="h-4 w-4" /></div>
+                      <div className="min-w-0 flex-1">
+                        <h2 className="text-sm font-bold text-ink">{subject.name}</h2>
+                        <p className="text-[11px] text-muted">{subtitle}</p>
+                      </div>
+                      <StatusBadge status={statusOf(subject)} />
                     </div>
-                    <StatusBadge status={statusOf(subject)} />
-                  </div>
-                  <div className="space-y-2.5 p-3">
-                    {subject.children.map((chapter) => (
-                      <TopicRow key={chapter.id} node={chapter} expanded={expanded} toggle={toggle} statusFilter={statusFilter} query={query} />
-                    ))}
-                  </div>
-                </Card>
-              ))}
+                    <div className="space-y-2.5 p-3">
+                      {sections.map((chapter) => (
+                        <TopicRow key={chapter.id} node={chapter} expanded={expanded} toggle={toggle} statusFilter={statusFilter} query={query} />
+                      ))}
+                    </div>
+                  </Card>
+                );
+              })}
             </div>
 
             <div className="space-y-5">

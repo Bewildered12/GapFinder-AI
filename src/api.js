@@ -69,10 +69,19 @@ export const deleteAccount = () => route(() => api.delete('/auth/me'), demoApi.d
 
 export const getMe = () => route(() => api.get('/auth/me'), demoApi.getMe);
 
-// Google accounts have no phone at sign-up; it can be added or changed later.
+// Profile fields can be edited after sign-up; Google accounts have no phone
+// until one is added here.
 export const updateProfile = (payload) => route(
   () => api.patch('/auth/me', payload),
   demoApi.updateProfile,
+  payload,
+);
+
+// Password changes are separate from profile details so the current password
+// can be verified before the new hash is stored.
+export const changePassword = (payload) => route(
+  () => api.post('/auth/me/password', payload),
+  demoApi.changePassword,
   payload,
 );
 
@@ -94,12 +103,69 @@ export const deleteMaterial = (id) => route(
   id,
 );
 
-export const getTopicMap = () => route(() => api.get('/topic-map'), demoApi.getTopicMap);
+// Live topic rows are flat (`topic_name` + `parent_topic` by name), while the
+// topic map UI renders the same nested tree the demo adapter provides. Convert
+// the live payload once here so both modes give pages an identical shape.
+const normaliseTopicTree = (topics) => {
+  const rows = Array.isArray(topics) ? topics : [];
+  const parentNames = new Set(rows.map((row) => row?.topic_name));
+  const childrenByParent = new Map();
 
-export const rebuildTopicMap = () => route(
-  () => api.post('/topic-map/rebuild'),
-  demoApi.rebuildTopicMap,
-);
+  rows.forEach((row) => {
+    if (!row?.parent_topic) return;
+    if (!childrenByParent.has(row.parent_topic)) childrenByParent.set(row.parent_topic, []);
+    childrenByParent.get(row.parent_topic).push(row);
+  });
+
+  // Guard against self-references and cycles in AI-generated topic names.
+  const toNode = (row, kind, ancestors = new Set()) => {
+    const name = row.topic_name;
+    const branch = new Set(ancestors).add(name);
+    return {
+      id: row.id ?? `${name}-${kind}`,
+      name: name ?? 'Untitled topic',
+      kind,
+      description: row.description,
+      reason: row.reason ?? row.description,
+      status: row.status,
+      mastery: row.mastery,
+      examFrequency: row.exam_frequency ?? row.examFrequency ?? 0,
+      importance: row.importance,
+      children: (childrenByParent.get(name) || [])
+        .filter((child) => !branch.has(child.topic_name))
+        .map((child) => toNode(child, 'subtopic', branch)),
+    };
+  };
+
+  // Orphaned rows still need to be visible rather than silently dropped.
+  const roots = rows.filter(
+    (row) => !row.parent_topic || !parentNames.has(row.parent_topic) || row.parent_topic === row.topic_name,
+  );
+  if (!roots.length) return [];
+
+  return [{
+    id: 'syllabus',
+    name: 'Your syllabus',
+    kind: 'subject',
+    code: '',
+    weightage: 0,
+    children: roots.map((row) => toNode(row, 'topic')),
+  }];
+};
+
+const liveTopicMap = () => api.get('/topic-map').then((res) => ({
+  ...res,
+  data: { ...res.data, topics: normaliseTopicTree(res.data.topics) },
+}));
+
+const liveTopicMapRebuild = () => api.post('/topic-map/rebuild').then((res) => ({
+  ...res,
+  data: { ...res.data, topics: normaliseTopicTree(res.data.topics) },
+}));
+
+export const getTopicMap = () => route(liveTopicMap, demoApi.getTopicMap);
+
+export const rebuildTopicMap = () => route(liveTopicMapRebuild, demoApi.rebuildTopicMap);
 
 export const generateQuiz = (numQuestions = 10) => route(
   () => api.post('/quiz/generate', { num_questions: numQuestions }),

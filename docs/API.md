@@ -16,15 +16,16 @@ Authentication uses an HTTP-only session cookie. Send credentials with requests 
 
 | Method | Endpoint | Description |
 | --- | --- | --- |
-| `POST` | `/auth/register` | Direct sign-up with `name`, `username`, `phone`, `email`, `password`, `confirmPassword`, and optional `role` (`student` or `teacher`, default `student`) |
+| `POST` | `/auth/register` | Direct sign-up with `name`, `username`, `phone`, `email`, `password`, `confirmPassword`, optional `role` (`student` or `teacher`, default `student`), `rollNumber` (students), `teacherIdNumber` (teachers), and optional `course` / `semester` |
 | `POST` | `/auth/google` | Verify a Google ID token (`id_token`) and sign in or create the account |
 | `POST` | `/auth/login` | Sign in with username or email |
 | `POST` | `/auth/logout` | End the session |
 | `GET` | `/auth/me` | Current user, or `401` when signed out |
-| `PATCH` | `/auth/me` | Update your mobile number with `{ "phone": "..." }`; send an empty string to remove it |
+| `PATCH` | `/auth/me` | Update any of `name`, `username`, `phone`, `rollNumber`, `teacherIdNumber`, `course`, and `semester`; only supplied fields change. Send an empty `phone` to remove it. ID numbers are required for their role. |
+| `POST` | `/auth/me/password` | Change password with `current_password`, `new_password`, and `confirm_password` (Google accounts are rejected) |
 | `DELETE` | `/auth/me` | Deactivate the signed-in account for 7 days and clear the session; sign in again before the deadline to restore it |
 
-Direct registration creates the user and signs them in immediately. `role` may be `student` or `teacher`; the two-step OTP flow accepts the same field. Google-created accounts are students. Account deletion starts a 7-day grace period: `deleted_at` is set, the session is cleared, and all study data remains intact. A successful password or Google sign-in during that window restores the account. After the deadline, the next API request purges the account, materials, extracted text/analyses, topic maps, quiz attempts and questions, topic scores, revision plans, per-user retrieval data, uploaded files, and the user record. Identity fields stay reserved during the grace period so the account can be restored.
+Direct registration creates the user and signs them in immediately. `role` may be `student` or `teacher`; the two-step OTP flow accepts the same field. Students must supply a unique `rollNumber`, and teachers a unique `teacherIdNumber`. Google-created accounts are students. Account deletion starts a 7-day grace period: `deleted_at` is set, the session is cleared, and all study data remains intact. A successful password or Google sign-in during that window restores the account. After the deadline, the next API request purges the account, materials, extracted text/analyses, topic maps, quiz attempts and questions, topic scores, revision plans, per-user retrieval data, uploaded files, and the user record. Identity fields stay reserved during the grace period so the account can be restored.
 
 Google sign-in requires `GOOGLE_CLIENT_ID` on the API and `VITE_GOOGLE_CLIENT_ID` in the frontend build. Tokens are verified with Google's ID-token verifier; without configuration the UI button opens the demo Google profile instead of calling this endpoint.
 
@@ -75,7 +76,7 @@ The report keeps each member's most recent score per topic, then averages across
 
 Explain Topic returns the answer plus a `sources` array with filename, page, section, relevance, and a text preview.
 
-Input bounds: `num_questions` 5–20, `available_days` 1–30, `hours_per_day` 0.5–12, answers must be `A`–`D`, and queries are capped at 1000 characters. Phone numbers start with an optional `+` and a digit, followed by 6–20 digits, spaces, parentheses, or hyphens. Invalid values return `400`; duplicate phone numbers return `409`.
+Input bounds: `num_questions` 5–20, `available_days` 1–30, `hours_per_day` 0.5–12, answers must be `A`–`D`, and queries are capped at 1000 characters. Profile names are 2–120 characters, usernames are 3–30 characters using letters, numbers, dots, hyphens, or underscores, ID numbers are 2–40 characters using letters, numbers, spaces, slashes, dots, hyphens, or underscores, courses are 2–120 characters, semesters are 1–40 characters, and passwords are 8–128 characters. Phone numbers start with an optional `+` and a digit, followed by 6–20 digits, spaces, parentheses, or hyphens. Invalid values return `400`; duplicate usernames, mobile numbers, roll numbers, or teacher ID numbers return `409`.
 
 ## Operations
 
