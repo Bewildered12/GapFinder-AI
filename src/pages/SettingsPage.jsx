@@ -215,7 +215,7 @@ export default function SettingsPage() {
 
           <Card className="p-6 !border-red-200">
             <SectionHeader
-              title="Danger zone"
+              title="Delete account"
               description={demo ? 'Clear this demo account and its saved changes' : 'Deactivate now; permanently deleted after 7 days'}
             />
             <div className="rounded-xl border border-red-200 bg-red-50/60 p-4">
