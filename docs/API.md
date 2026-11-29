@@ -2,6 +2,10 @@
 
 All endpoints are prefixed with `/api`. Responses are JSON. Errors use the shape `{"error": "message"}`.
 
+## Product scope
+
+GapFinder AI is a student study workspace built around uploaded material. RAG grounding and diagnosis are features inside that workspace, not the whole product. Class-wide teacher reports, parent views, multiple subjects, revision reminders, and school-system connections are roadmap additions and are not available in this API.
+
 ## Frontend demo mode
 
 The UI can run without this API. When `localStorage['gapfinder-demo-mode']` is `true`, `src/api.js` routes every call to `src/data/demoApi.js` instead of issuing HTTP requests. The adapter returns the same `{ data: ... }` shapes described below, adds simulated latency, and persists state in `localStorage` under `gapfinder-demo-state-v1`, `gapfinder-demo-user-v1`, and `gapfinder-demo-registration-v1`. A real sign-in always takes priority over a stale demo flag. **Settings → Reset demo data** is shown only in demo mode, where it restores the original dataset. **Settings → Delete account** clears the demo profile and its saved changes immediately in demo mode (no server-side grace period). No endpoint in this reference is contacted while demo mode is active.

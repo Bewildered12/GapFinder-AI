@@ -18,16 +18,16 @@
 
 > **Don't Study Everything. Study What You're Missing.**
 
-An AI-powered diagnostic study tool that finds what a student does not know and turns those gaps into a personalized revision plan.
+An AI-powered study workspace that turns a student's own syllabus, notes, and past papers into organised material, grounded explanations, a personal revision plan, and progress tracking.
 
-GapFinder AI reads the material a student already has (syllabus, notes, past papers), builds a topic map, generates a diagnostic quiz grounded in that material, classifies weak and strong topics, and produces a day-by-day study plan. Answers and explanations are generated with retrieval-augmented generation (RAG) and cite the uploaded source.
+GapFinder AI helps students work from the material they already have. It extracts and indexes uploaded documents, builds a topic map, answers questions with retrieval-augmented generation (RAG), and cites the source behind each answer. Diagnostic quizzes, gap reports, and updating revision plans are part of that workflow — useful features, not the whole product.
 
 ## Why it exists
 
-A student cannot ask about a gap they do not know they have. Instead of waiting for questions, GapFinder AI tests the student against their own course material, locates the weak spots, and recommends what to study next.
+Studying from a large syllabus is messy: notes, past papers, and chapter summaries end up scattered across files. GapFinder AI brings those sources into one workspace and uses them to explain topics, test understanding, and prioritise revision.
 
 ```
-Upload material -> Build topic map -> Diagnostic quiz -> Gap report -> Revision plan -> Re-test
+Upload material -> Topic map -> Grounded explanations -> Diagnostic quiz -> Gap report -> Revision plan -> Re-test
 ```
 
 ## Try it
@@ -49,18 +49,30 @@ Upload material -> Build topic map -> Diagnostic quiz -> Gap report -> Revision 
 
 ## Features
 
+The current build is student-focused. RAG grounding and diagnosis are core capabilities inside it, alongside the everyday study workflow.
+
 - **Material upload** for PDF, DOCX, PPTX, TXT, MD, PNG, and JPG/JPEG files up to 10 MB, categorized as syllabus, notes, or past paper, with a post-upload analysis card showing pages, topics, and chunks.
 - **Automatic topic map** with subject → chapter → topic → subtopic hierarchy and mastery indicators.
+- **RAG-grounded answers** that retrieve relevant passages from uploaded material and show file/chapter/page citations, or a clear "not found" state.
 - **Grounded diagnostic quizzes** with mixed question types, explanations, and source citations.
-- **Signature gap report** that ranks topics by weakness and exam frequency, explains *why* each topic is at risk, and recommends the next action.
+- **Gap report** that ranks topics by weakness and exam frequency, explains *why* each topic is at risk, and recommends the next action.
 - **Personalized revision plan** with day-by-day sessions, priority labels, and completion tracking.
-- **Explain Topic** chat that answers only from uploaded material and shows grounded sources or a clear "not found" state.
 - **Progress analytics** with interactive score trends, topic-level movement, and attempt history.
 - **Account system** with full profile sign-up, Google sign-in, saved materials, quizzes, and plans. Google accounts can add a mobile number later in Settings, and deletion has a 7-day grace period during which signing in restores the account.
 - **Demo workspace** with realistic ECE sample data for exploring every screen without setup.
 - **Polished UI shell** with a persistent grouped sidebar, mobile drawer, sticky top bar, notifications, help, profile menu, and `⌘K` / `Ctrl+K` command palette.
 - **Floating AI study assistant** available on every page, with cited answers and a link to the full chat view.
 - **Settings page** for profile context, adding or updating a mobile number, learning preferences, demo reset, sign-out, and account deletion with a 7-day restore window.
+
+## Roadmap (later additions)
+
+These ideas are supported by the product direction but are not part of the current student-focused build:
+
+- Class-wide reports for teachers
+- Parent views
+- Multiple subjects in one workspace
+- Revision reminders
+- Connections to school systems
 
 ## Screenshots
 
@@ -84,7 +96,7 @@ flowchart LR
     G --> H[Quiz questions, explanations, revision plans, answers with citations]
 ```
 
-Retrieval and generation are deliberately separated: the model never queries the database itself. Retrieved chunks are passed into the prompt as text, and the prompt forbids using outside knowledge. The signature flow is **diagnostic quiz → gap report → revision plan → progress analytics**.
+Retrieval and generation are deliberately separated: the model never queries the database itself. Retrieved chunks are passed into the prompt as text, and the prompt forbids using outside knowledge. RAG is the grounding layer behind cited explanations and generated questions; the study workflow built on top of it is **diagnostic quiz → gap report → revision plan → progress analytics**.
 
 ## Technology stack
 
