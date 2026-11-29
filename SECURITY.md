@@ -21,11 +21,11 @@ The maintainers aim to acknowledge reports within 72 business hours and will kee
 
 ## Sensitive study material
 
-GapFinder AI is intended for educational study material. Do not upload documents containing personal, health-related, or otherwise sensitive information. Uploaded files and local databases are runtime data and are excluded from version control.
+GapFinder AI is intended for educational study material. Do not upload documents containing personal, health-related, or otherwise sensitive information. Uploaded files and local databases are runtime data and are excluded from version control. **Settings → Delete account** removes the account record, uploaded files, extracted text, analyses, topic maps, quiz history, progress, revision plans, and the local retrieval cache from the running app.
 
 ## Demo workspace data
 
-Demo mode uses only seeded ECE sample data and stores it in browser `localStorage` under `gapfinder-demo-mode`, `gapfinder-demo-state-v1`, `gapfinder-demo-user-v1`, and `gapfinder-demo-registration-v1`. Demo registration, the demo Google profile, and any mobile number added in Settings stay in the browser and are not sent to the API. Exiting demo clears the session flag and active profile but not the saved demo state; use **Settings → Reset demo data** to restore the original dataset. Because that data stays in the browser, do not use the demo workspace for sensitive or identifiable material.
+Demo mode uses only seeded ECE sample data and stores it in browser `localStorage` under `gapfinder-demo-mode`, `gapfinder-demo-state-v1`, `gapfinder-demo-user-v1`, and `gapfinder-demo-registration-v1`. Demo registration, the demo Google profile, and any mobile number added in Settings stay in the browser and are not sent to the API. Exiting demo clears the session flag and active profile but not the saved demo state; use **Settings → Reset demo data** to restore the original dataset, or **Settings → Delete account** to clear the demo profile and all saved demo changes. Because that data stays in the browser, do not use the demo workspace for sensitive or identifiable material.
 
 For live Google sign-in, ID tokens are verified against `GOOGLE_CLIENT_ID`; never place a client secret in the frontend.
 

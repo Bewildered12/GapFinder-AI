@@ -1,5 +1,6 @@
 import { createContext, useContext, useEffect, useState } from 'react';
 import {
+  deleteAccount as apiDeleteAccount,
   getMe,
   googleSignIn as apiGoogleSignIn,
   isDemoMode,
@@ -78,6 +79,14 @@ export function AuthProvider({ children }) {
     setUser(null);
   };
 
+  const deleteAccount = async () => {
+    const result = await apiDeleteAccount();
+    setDemoMode(false);
+    setDemo(false);
+    setUser(null);
+    return result;
+  };
+
   const resetDemo = () => {
     resetDemoState();
     setDemoMode(true);
@@ -97,6 +106,7 @@ export function AuthProvider({ children }) {
       enterDemo,
       resetDemo,
       logout,
+      deleteAccount,
     }}
     >
       {children}

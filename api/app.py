@@ -152,6 +152,39 @@ def duplicate_user_field(name, username, email, phone, exclude_id=None):
     return "Mobile number"
 
 
+def user_upload_paths(user_id):
+    """Return uploaded files belonging only to this user."""
+    folder = app.config["UPLOAD_FOLDER"]
+    prefix = f"{user_id}_"
+    paths = set()
+    try:
+        for name in os.listdir(folder):
+            if name.startswith(prefix):
+                candidate = os.path.join(folder, name)
+                if os.path.isfile(candidate):
+                    paths.add(candidate)
+    except OSError:
+        app.logger.exception("Could not inspect uploads for user %s", user_id)
+    return paths
+
+
+def delete_user_records(user_id):
+    """Delete all user-owned rows in FK-safe order."""
+    material_ids = [row.id for row in db.session.query(Material.id).filter_by(user_id=user_id).all()]
+    attempt_ids = [row.id for row in db.session.query(QuizAttempt.id).filter_by(user_id=user_id).all()]
+
+    # Topic scores reference attempts, and topic maps reference materials.
+    TopicScore.query.filter_by(user_id=user_id).delete(synchronize_session="fetch")
+    if attempt_ids:
+        QuizQuestion.query.filter(QuizQuestion.attempt_id.in_(attempt_ids)).delete(synchronize_session="fetch")
+    QuizAttempt.query.filter_by(user_id=user_id).delete(synchronize_session="fetch")
+    RevisionPlan.query.filter_by(user_id=user_id).delete(synchronize_session="fetch")
+    TopicMap.query.filter_by(user_id=user_id).delete(synchronize_session="fetch")
+    if material_ids:
+        MaterialAnalysis.query.filter(MaterialAnalysis.material_id.in_(material_ids)).delete(synchronize_session="fetch")
+    Material.query.filter_by(user_id=user_id).delete(synchronize_session="fetch")
+
+
 @app.route("/api/auth/register", methods=["POST"])
 def register():
     """Direct sign-up: create the account and start a session."""
@@ -421,11 +454,25 @@ def logout():
     return jsonify({"message": "Logged out"})
 
 
-@app.route("/api/auth/me", methods=["GET", "PATCH"])
+@app.route("/api/auth/me", methods=["GET", "PATCH", "DELETE"])
 def me():
     user = current_user()
     if not user:
         return jsonify({"user": None}), 401
+    if request.method == "DELETE":
+        user_id = user.id
+        upload_paths = user_upload_paths(user_id)
+        delete_user_records(user_id)
+        db.session.delete(user)
+        db.session.commit()
+        for path in upload_paths:
+            try:
+                os.remove(path)
+            except OSError:
+                app.logger.exception("Could not remove upload %s", path)
+        rag_engine.clear_user_data(user_id)
+        session.clear()
+        return jsonify({"message": "Account deleted"})
     if request.method == "PATCH":
         data = request.get_json(silent=True) or {}
         phone = str(data.get("phone") or "").strip()

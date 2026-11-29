@@ -66,6 +66,9 @@ export const googleSignIn = (idToken) => {
 
 export const logout = () => route(() => api.post('/auth/logout'), demoApi.logout);
 
+// Deletes the live account or clears the local demo persona and its saved changes.
+export const deleteAccount = () => route(() => api.delete('/auth/me'), demoApi.deleteAccount);
+
 export const getMe = () => route(() => api.get('/auth/me'), demoApi.getMe);
 
 // Google accounts have no phone at sign-up; it can be added or changed later.

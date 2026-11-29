@@ -1,6 +1,7 @@
 """Two-step registration and Google sign-in API behavior."""
 
 import importlib
+import os
 import sys
 
 import pytest
@@ -142,6 +143,108 @@ def test_profile_phone_update_validates_and_checks_duplicates(auth_client):
     cleared = auth_client.patch("/api/auth/me", json={"phone": ""})
     assert cleared.status_code == 200
     assert cleared.get_json()["user"]["phone"] == ""
+
+
+def test_delete_account_removes_owned_data_and_session(auth_client, monkeypatch, tmp_path):
+    assert auth_client.delete("/api/auth/me").status_code == 401
+
+    app_module = sys.modules["app"]
+    cleared_rag_users = []
+    monkeypatch.setattr(
+        app_module.rag_engine,
+        "clear_user_data",
+        lambda user_id: cleared_rag_users.append(user_id),
+    )
+
+    first = profile()
+    assert auth_client.post("/api/auth/register", json=first).status_code == 201
+    other = profile(username="other_student", email="other@example.edu", phone="+91 90000 22222")
+    assert auth_client.post("/api/auth/register", json=other).status_code == 201
+    assert auth_client.post("/api/auth/login", json={
+        "username": first["username"],
+        "password": first["password"],
+    }).status_code == 200
+
+    upload_folder = tmp_path / "uploads"
+    upload_folder.mkdir()
+    app_module.app.config["UPLOAD_FOLDER"] = str(upload_folder)
+
+    with auth_client.application.app_context():
+        from server.models import (
+            db,
+            User,
+            Material,
+            MaterialAnalysis,
+            TopicMap,
+            QuizAttempt,
+            QuizQuestion,
+            TopicScore,
+            RevisionPlan,
+        )
+
+        user = User.query.filter_by(username=first["username"]).one()
+        other_user = User.query.filter_by(username=other["username"]).one()
+        user_id = user.id
+
+        material = Material(
+            user_id=user_id,
+            filename="notes.txt",
+            material_type="notes",
+            content_text="Private study notes",
+            chunk_count=2,
+        )
+        other_material = Material(
+            user_id=other_user.id,
+            filename="other.txt",
+            material_type="notes",
+            content_text="Another student's notes",
+            chunk_count=1,
+        )
+        db.session.add_all([material, other_material])
+        db.session.flush()
+
+        analysis = MaterialAnalysis(material_id=material.id, file_size=18, chunks_created=2)
+        other_analysis = MaterialAnalysis(material_id=other_material.id, file_size=21, chunks_created=1)
+        topic = TopicMap(user_id=user_id, topic_name="Signals", source_material_id=material.id)
+        attempt = QuizAttempt(user_id=user_id, total_questions=1)
+        db.session.add_all([analysis, other_analysis, topic, attempt])
+        db.session.flush()
+
+        question = QuizQuestion(
+            attempt_id=attempt.id,
+            topic="Signals",
+            question_text="What is a signal?",
+            options_json="[]",
+            correct_answer="A",
+        )
+        score = TopicScore(user_id=user_id, topic="Signals", attempt_id=attempt.id)
+        plan = RevisionPlan(user_id=user_id, plan_json="{}")
+        db.session.add_all([question, score, plan])
+        db.session.commit()
+        other_material_id = other_material.id
+
+    upload_path = upload_folder / f"{user_id}_notes.txt"
+    upload_path.write_text("private upload", encoding="utf-8")
+
+    response = auth_client.delete("/api/auth/me")
+    assert response.status_code == 200
+    assert response.get_json()["message"] == "Account deleted"
+    assert auth_client.get("/api/auth/me").status_code == 401
+    assert cleared_rag_users == [user_id]
+    assert not upload_path.exists()
+
+    with auth_client.application.app_context():
+        from server.models import db, User, Material, MaterialAnalysis, TopicMap, QuizAttempt, QuizQuestion, TopicScore, RevisionPlan
+
+        assert db.session.get(User, user_id) is None
+        assert db.session.get(Material, other_material_id) is not None
+        assert Material.query.filter_by(user_id=user_id).count() == 0
+        assert MaterialAnalysis.query.count() == 1
+        assert TopicMap.query.filter_by(user_id=user_id).count() == 0
+        assert QuizAttempt.query.filter_by(user_id=user_id).count() == 0
+        assert QuizQuestion.query.count() == 0
+        assert TopicScore.query.filter_by(user_id=user_id).count() == 0
+        assert RevisionPlan.query.filter_by(user_id=user_id).count() == 0
 
 
 def test_postgres_migration_uses_boolean_default(monkeypatch, tmp_path):

@@ -4,7 +4,7 @@ All endpoints are prefixed with `/api`. Responses are JSON. Errors use the shape
 
 ## Frontend demo mode
 
-The UI can run without this API. When `localStorage['gapfinder-demo-mode']` is `true`, `src/api.js` routes every call to `src/data/demoApi.js` instead of issuing HTTP requests. The adapter returns the same `{ data: ... }` shapes described below, adds simulated latency, and persists state in `localStorage` under `gapfinder-demo-state-v1`, `gapfinder-demo-user-v1`, and `gapfinder-demo-registration-v1`. Reset it from **Settings → Reset demo data**. No endpoint in this reference is contacted while demo mode is active.
+The UI can run without this API. When `localStorage['gapfinder-demo-mode']` is `true`, `src/api.js` routes every call to `src/data/demoApi.js` instead of issuing HTTP requests. The adapter returns the same `{ data: ... }` shapes described below, adds simulated latency, and persists state in `localStorage` under `gapfinder-demo-state-v1`, `gapfinder-demo-user-v1`, and `gapfinder-demo-registration-v1`. Use **Settings → Reset demo data** to restore the original dataset, or **Settings → Delete account** to clear the demo profile and its saved changes. No endpoint in this reference is contacted while demo mode is active.
 
 ## Authentication
 
@@ -18,8 +18,9 @@ Authentication uses an HTTP-only session cookie. Send credentials with requests 
 | `POST` | `/auth/logout` | End the session |
 | `GET` | `/auth/me` | Current user, or `401` when signed out |
 | `PATCH` | `/auth/me` | Update your mobile number with `{ "phone": "..." }`; send an empty string to remove it |
+| `DELETE` | `/auth/me` | Permanently delete the signed-in account, its study data, uploads, and retrieval cache, then clear the session |
 
-Direct registration creates the user and signs them in immediately.
+Direct registration creates the user and signs them in immediately. Account deletion is irreversible: it removes materials, extracted text/analyses, topic maps, quiz attempts and questions, topic scores, revision plans, per-user retrieval data, uploaded files, and the user record.
 
 Google sign-in requires `GOOGLE_CLIENT_ID` on the API and `VITE_GOOGLE_CLIENT_ID` in the frontend build. Tokens are verified with Google's ID-token verifier; without configuration the UI button opens the demo Google profile instead of calling this endpoint.
 

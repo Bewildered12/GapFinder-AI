@@ -304,6 +304,11 @@ export const demoApi = {
     clearActiveDemoUser();
     return { data: { message: 'Signed out of demo' } };
   },
+  deleteAccount: async () => {
+    await wait(320);
+    resetDemoState();
+    return { data: { message: 'Account deleted' } };
+  },
 
   getMaterials: async () => {
     await wait();

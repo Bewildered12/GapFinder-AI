@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
+  AlertTriangle,
   Bell,
   BookOpen,
   Check,
@@ -13,18 +14,22 @@ import {
   ShieldCheck,
   Sparkles,
   Target,
+  Trash2,
 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
-import { Card, PageHeader, SectionHeader, StatusBadge, Toast } from '../components/ui';
+import { Card, Modal, PageHeader, SectionHeader, StatusBadge, Toast } from '../components/ui';
 import { DEMO_USER, SUBJECTS } from '../data/demoData';
 
 export default function SettingsPage() {
-  const { user, demo, resetDemo, logout, updateProfile } = useAuth();
+  const { user, demo, resetDemo, logout, updateProfile, deleteAccount } = useAuth();
   const navigate = useNavigate();
   const [toast, setToast] = useState(null);
   const [preferences, setPreferences] = useState({ reminders: true, citations: true, compact: false });
   const [phone, setPhone] = useState(user?.phone || '');
   const [savingPhone, setSavingPhone] = useState(false);
+  const [deleteOpen, setDeleteOpen] = useState(false);
+  const [confirmText, setConfirmText] = useState('');
+  const [deleting, setDeleting] = useState(false);
 
   useEffect(() => {
     if (user) setPhone(user.phone || '');
@@ -57,6 +62,25 @@ export default function SettingsPage() {
   const signOut = async () => {
     await logout();
     navigate('/login');
+  };
+
+  const closeDelete = () => {
+    if (deleting) return;
+    setDeleteOpen(false);
+    setConfirmText('');
+  };
+
+  const confirmDelete = async () => {
+    if (confirmText.trim().toUpperCase() !== 'DELETE') return;
+    setDeleting(true);
+    try {
+      await deleteAccount();
+      setDeleteOpen(false);
+      navigate('/login');
+    } catch (err) {
+      setToast({ tone: 'error', message: err.response?.data?.error || err.message || 'Could not delete the account.' });
+      setDeleting(false);
+    }
   };
 
   return (
@@ -182,6 +206,22 @@ export default function SettingsPage() {
             <button onClick={signOut} className="gf-btn-danger mt-2 w-full !py-2.5 text-xs"><LogOut className="h-3.5 w-3.5" /> {demo ? 'Exit demo workspace' : 'Sign out'}</button>
           </Card>
 
+          <Card className="p-6 !border-red-200">
+            <SectionHeader
+              title="Danger zone"
+              description={demo ? 'Clear this demo account and its saved changes' : 'Permanently remove this account'}
+            />
+            <div className="rounded-xl border border-red-200 bg-red-50/60 p-4">
+              <div className="flex items-center gap-2 text-xs font-bold text-red-800"><AlertTriangle className="h-4 w-4" /> This cannot be undone</div>
+              <p className="mt-1.5 text-[11px] leading-relaxed text-red-800/80">
+                {demo
+                  ? 'Your demo profile, uploads, quizzes, progress, and local changes will be cleared from this browser.'
+                  : 'Your uploads, extracted text, topic maps, quizzes, progress, revision plans, and retrieval cache will be permanently removed.'}
+              </p>
+            </div>
+            <button onClick={() => setDeleteOpen(true)} className="gf-btn-danger mt-4 w-full !py-2.5 text-xs"><Trash2 className="h-3.5 w-3.5" /> Delete account</button>
+          </Card>
+
           <Card className="p-6">
             <SectionHeader title="How the AI stays grounded" description="Trust and transparency" />
             <div className="space-y-3">
@@ -204,6 +244,38 @@ export default function SettingsPage() {
           </div>
         </div>
       </div>
+      <Modal
+        open={deleteOpen}
+        onClose={closeDelete}
+        title="Delete account?"
+        description="This action is permanent and cannot be undone."
+        footer={(
+          <>
+            <button type="button" onClick={closeDelete} disabled={deleting} className="gf-btn-secondary !py-2 text-xs">Cancel</button>
+            <button
+              type="button"
+              onClick={confirmDelete}
+              disabled={deleting || confirmText.trim().toUpperCase() !== 'DELETE'}
+              className="gf-btn-danger !py-2 text-xs"
+            >
+              {deleting ? 'Deleting…' : 'Delete account'}
+            </button>
+          </>
+        )}
+      >
+        <p className="text-xs leading-relaxed text-muted">
+          Type <span className="font-bold text-ink">DELETE</span> to confirm. {demo
+            ? 'This clears your demo profile and all saved demo changes in this browser.'
+            : 'This permanently removes your account and all study data associated with it.'}
+        </p>
+        <input
+          className="gf-input mt-3"
+          value={confirmText}
+          onChange={(event) => setConfirmText(event.target.value)}
+          placeholder="DELETE"
+          autoComplete="off"
+        />
+      </Modal>
       <Toast toast={toast} onClose={() => setToast(null)} />
     </div>
   );
