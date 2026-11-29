@@ -214,8 +214,7 @@ export const demoApi = {
     setActiveDemoUser(user);
     return { data: { message: 'Account created', user } };
   },
-  // Kept available for when OTP verification is resumed; the current UI does
-  // not call this path.
+  // Two-step registration challenge used by the sign-up verification screen.
   registerStart: async (payload = {}) => {
     await wait(620);
     const profile = await prepareRegistration(payload);
@@ -223,9 +222,10 @@ export const demoApi = {
 
     const code = String(Math.floor(100000 + Math.random() * 900000));
     const token = `demo-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+    const { password: _password, ...storedProfile } = profile;
     try {
       localStorage.setItem(REGISTRATION_KEY, JSON.stringify({
-        ...profile,
+        ...storedProfile,
         code,
         expiresAt: Date.now() + 10 * 60 * 1000,
       }));

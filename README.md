@@ -64,9 +64,10 @@ Upload material -> Build topic map -> Diagnostic quiz -> Gap report -> Revision 
 
 ## Screenshots
 
-Screenshots are illustrative and use sample data; the [live demo](https://gapfinder-ai-alpha.vercel.app) is the authoritative view of the current interface.
+These screenshots are captured from the current interface using the seeded ECE demo workspace. The [live demo](https://gapfinder-ai-alpha.vercel.app) remains the authoritative view.
 
 <a href="docs/screenshots/dashboard.png"><img src="docs/screenshots/dashboard.png" alt="Overview dashboard" width="420"></a>
+<a href="docs/screenshots/gap-report.png"><img src="docs/screenshots/gap-report.png" alt="Gap Report diagnosis" width="420"></a>
 <a href="docs/screenshots/progress.png"><img src="docs/screenshots/progress.png" alt="Progress analytics" width="420"></a>
 <a href="docs/screenshots/login.png"><img src="docs/screenshots/login.png" alt="Sign in screen" width="420"></a>
 

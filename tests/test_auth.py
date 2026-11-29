@@ -11,7 +11,8 @@ def auth_client(monkeypatch, tmp_path):
     """Load the Flask app against an isolated database for each test."""
     monkeypatch.setenv("DATABASE_URL", f"sqlite:///{tmp_path / 'auth.db'}")
     monkeypatch.setenv("ALLOW_DEV_OTP", "true")
-    monkeypatch.delenv("GOOGLE_CLIENT_ID", raising=False)
+    # Set an empty value so load_dotenv() cannot restore a local .env client ID.
+    monkeypatch.setenv("GOOGLE_CLIENT_ID", "")
     sys.modules.pop("app", None)
     module = importlib.import_module("app")
     yield module.app.test_client()
