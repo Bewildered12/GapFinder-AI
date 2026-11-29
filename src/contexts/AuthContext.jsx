@@ -1,7 +1,7 @@
 import { createContext, useContext, useEffect, useState } from 'react';
 import {
   deleteAccount as apiDeleteAccount,
-  getMe,
+  getLiveMe,
   googleSignIn as apiGoogleSignIn,
   isDemoMode,
   login as apiLogin,
@@ -21,36 +21,53 @@ export function AuthProvider({ children }) {
   const [demo, setDemo] = useState(() => isDemoMode());
 
   useEffect(() => {
-    if (isDemoMode()) {
-      setUser(getActiveDemoUser());
+    let active = true;
+    const wasDemoMode = isDemoMode();
+
+    const finish = (nextUser, demoMode = false) => {
+      if (!active) return;
+      setDemoMode(demoMode);
+      setDemo(demoMode);
+      setUser(nextUser);
       setLoading(false);
-      return;
-    }
-    getMe()
-      .then((res) => setUser(res.data.user))
-      .catch(() => setUser(null))
-      .finally(() => setLoading(false));
+    };
+
+    // A live cookie takes priority over a stale demo flag left in localStorage.
+    getLiveMe()
+      .then((res) => {
+        if (res.data?.user) finish(res.data.user, false);
+        else if (wasDemoMode) finish(getActiveDemoUser(), true);
+        else finish(null, false);
+      })
+      .catch(() => {
+        if (wasDemoMode) finish(getActiveDemoUser(), true);
+        else finish(null, false);
+      });
+
+    return () => { active = false; };
   }, []);
 
   const login = async (username, password) => {
     const res = await apiLogin(username, password);
+    setDemoMode(false);
+    setDemo(false);
     setUser(res.data.user);
     return res.data;
   };
 
   const register = async (payload) => {
     const res = await apiRegister(payload);
+    setDemoMode(false);
+    setDemo(false);
     setUser(res.data.user);
     return res.data;
   };
 
   const googleSignIn = async (idToken) => {
-    const usingDemo = !idToken || isDemoMode();
+    const usingDemo = !idToken;
     const res = await apiGoogleSignIn(idToken);
-    if (usingDemo) {
-      setDemoMode(true);
-      setDemo(true);
-    }
+    setDemoMode(usingDemo);
+    setDemo(usingDemo);
     setUser(res.data.user);
     return res.data;
   };
@@ -88,12 +105,15 @@ export function AuthProvider({ children }) {
   };
 
   const resetDemo = () => {
-    // This action belongs to the demo workspace only; never switch a live account.
-    if (!isDemoMode()) return;
+    // Always clear saved demo data. Only restore the sample persona when the
+    // user is actually in demo mode, so a live account stays signed in.
+    const inDemoMode = isDemoMode();
     resetDemoState();
-    setDemoMode(true);
-    setDemo(true);
-    setUser(DEMO_USER);
+    if (inDemoMode) {
+      setDemoMode(true);
+      setDemo(true);
+      setUser(DEMO_USER);
+    }
   };
 
   return (

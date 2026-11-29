@@ -55,8 +55,14 @@ export default function SettingsPage() {
   };
 
   const reset = () => {
+    const wasDemo = demo;
     resetDemo();
-    setToast({ tone: 'success', message: 'Demo data reset to the original ECE sample dataset.' });
+    setToast({
+      tone: 'success',
+      message: wasDemo
+        ? 'Demo data reset to the original ECE sample dataset.'
+        : 'Saved demo data cleared. You are still signed in to your account.',
+    });
   };
 
   const signOut = async () => {
@@ -207,8 +213,9 @@ export default function SettingsPage() {
                   : `Signed in as ${user?.email || user?.username || 'your account'}. Your uploads, quizzes, and plans are stored with this account.`}
               </p>
             </div>
-            {demo && (
-              <button onClick={reset} className="gf-btn-secondary mt-4 w-full !py-2.5 text-xs"><RefreshCw className="h-3.5 w-3.5" /> Reset demo data</button>
+            <button onClick={reset} className="gf-btn-secondary mt-4 w-full !py-2.5 text-xs"><RefreshCw className="h-3.5 w-3.5" /> Reset demo data</button>
+            {!demo && (
+              <p className="mt-1.5 text-[10px] leading-relaxed text-slate-400">Clears saved demo data from this browser only. Your account stays signed in.</p>
             )}
             <button onClick={signOut} className="gf-btn-danger mt-2 w-full !py-2.5 text-xs"><LogOut className="h-3.5 w-3.5" /> {demo ? 'Exit demo workspace' : 'Sign out'}</button>
           </Card>

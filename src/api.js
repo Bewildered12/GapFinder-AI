@@ -26,22 +26,19 @@ export const setDemoMode = (enabled) => {
   }
 };
 
+// Always checks the real session, even if a stale demo flag is present. Used at
+// startup so a signed-in account is never replaced by the sample dataset.
+export const getLiveMe = () => api.get('/auth/me');
+
 // Every request transparently resolves against the local demo dataset when
 // demo mode is active, so the whole product works without the API.
 const route = (live, demo, ...args) => (isDemoMode() ? demo(...args) : live(...args));
 
-export const login = (username, password) => route(
-  () => api.post('/auth/login', { username, password }),
-  demoApi.login,
-  username,
-  password,
-);
+// Sign-in and sign-up always target the real account system. Demo mode is entered
+// explicitly from the login screen, not by reusing these forms.
+export const login = (username, password) => api.post('/auth/login', { username, password });
 
-export const register = (payload) => route(
-  () => api.post('/auth/register', payload),
-  demoApi.register,
-  payload,
-);
+export const register = (payload) => api.post('/auth/register', payload);
 
 // Kept for a future two-step sign-up flow; not exposed in the current UI.
 export const registerStart = (payload) => route(
@@ -57,10 +54,11 @@ export const registerVerify = (token, otp) => route(
   otp,
 );
 
-// Without a configured Google client, the button opens the demo Google profile
-// instead of sending an unauthenticated request to the Flask API.
+// Without a configured Google client, the button opens the demo Google profile.
+// A real ID token always signs in to the live account system, even if a stale
+// demo flag is still present from a previous session.
 export const googleSignIn = (idToken) => {
-  if (isDemoMode() || !idToken) return demoApi.googleSignIn(idToken);
+  if (!idToken) return demoApi.googleSignIn(idToken);
   return api.post('/auth/google', { id_token: idToken });
 };
 

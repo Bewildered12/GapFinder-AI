@@ -4,7 +4,7 @@ All endpoints are prefixed with `/api`. Responses are JSON. Errors use the shape
 
 ## Frontend demo mode
 
-The UI can run without this API. When `localStorage['gapfinder-demo-mode']` is `true`, `src/api.js` routes every call to `src/data/demoApi.js` instead of issuing HTTP requests. The adapter returns the same `{ data: ... }` shapes described below, adds simulated latency, and persists state in `localStorage` under `gapfinder-demo-state-v1`, `gapfinder-demo-user-v1`, and `gapfinder-demo-registration-v1`. While in demo mode, use **Settings → Reset demo data** to restore the original dataset, or **Settings → Delete account** to clear the demo profile and its saved changes immediately (demo mode has no server-side grace period). No endpoint in this reference is contacted while demo mode is active.
+The UI can run without this API. When `localStorage['gapfinder-demo-mode']` is `true`, `src/api.js` routes every call to `src/data/demoApi.js` instead of issuing HTTP requests. The adapter returns the same `{ data: ... }` shapes described below, adds simulated latency, and persists state in `localStorage` under `gapfinder-demo-state-v1`, `gapfinder-demo-user-v1`, and `gapfinder-demo-registration-v1`. A real sign-in always takes priority over a stale demo flag. Use **Settings → Reset demo data** to clear saved demo data from the browser: it restores the original dataset in demo mode and leaves a live account signed in. **Settings → Delete account** clears the demo profile and its saved changes immediately in demo mode (no server-side grace period). No endpoint in this reference is contacted while demo mode is active.
 
 ## Authentication
 
