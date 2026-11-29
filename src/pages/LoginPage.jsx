@@ -1,7 +1,8 @@
-import { useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   ArrowRight,
+  AtSign,
   BrainCircuit,
   Check,
   Eye,
@@ -9,13 +10,18 @@ import {
   FileText,
   LockKeyhole,
   Mail,
+  Phone,
   ScanSearch,
+  ShieldCheck,
   Sparkles,
   Target,
   TrendingUp,
+  UserRound,
 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { Logo } from '../components/ui';
+
+const GOOGLE_CLIENT_ID = import.meta.env.VITE_GOOGLE_CLIENT_ID;
 
 function GoogleIcon({ className = '' }) {
   return (
@@ -25,6 +31,89 @@ function GoogleIcon({ className = '' }) {
       <path fill="#FBBC05" d="M6.4 14.1a6 6 0 0 1 0-3.8V7.7H3.1a10 10 0 0 0 0 9l3.3-2.6Z" />
       <path fill="#EA4335" d="M12 6c1.5 0 2.8.5 3.8 1.5l2.8-2.8A10 10 0 0 0 3.1 7.7l3.3 2.6C7.2 7.7 9.4 6 12 6Z" />
     </svg>
+  );
+}
+
+function loadGoogleScript() {
+  if (typeof window === 'undefined') return Promise.reject(new Error('Window unavailable'));
+  if (window.google?.accounts?.id) return Promise.resolve();
+
+  const existing = document.getElementById('google-identity-script');
+  if (existing) {
+    return new Promise((resolve, reject) => {
+      if (window.google?.accounts?.id) {
+        resolve();
+        return;
+      }
+      existing.addEventListener('load', resolve, { once: true });
+      existing.addEventListener('error', () => reject(new Error('Google script failed')), { once: true });
+    });
+  }
+
+  return new Promise((resolve, reject) => {
+    const script = document.createElement('script');
+    script.id = 'google-identity-script';
+    script.src = 'https://accounts.google.com/gsi/client';
+    script.async = true;
+    script.defer = true;
+    script.onload = resolve;
+    script.onerror = () => reject(new Error('Google script failed'));
+    document.head.appendChild(script);
+  });
+}
+
+function GoogleAuthButton({ onCredential, onFallback, disabled }) {
+  const containerRef = useRef(null);
+  const [rendered, setRendered] = useState(false);
+
+  useEffect(() => {
+    if (!GOOGLE_CLIENT_ID || !containerRef.current) return undefined;
+    let cancelled = false;
+
+    loadGoogleScript()
+      .then(() => {
+        if (cancelled || !window.google?.accounts?.id || !containerRef.current) return;
+        window.google.accounts.id.initialize({
+          client_id: GOOGLE_CLIENT_ID,
+          callback: (response) => {
+            if (response?.credential) onCredential(response.credential);
+          },
+          auto_select: false,
+          cancel_on_tap_outside: true,
+        });
+        window.google.accounts.id.renderButton(containerRef.current, {
+          theme: 'outline',
+          size: 'large',
+          width: 360,
+          text: 'signin_with',
+          shape: 'pill',
+          logo_alignment: 'left',
+        });
+        setRendered(true);
+      })
+      .catch(() => {});
+
+    return () => {
+      cancelled = true;
+    };
+  }, [onCredential]);
+
+  return (
+    <div className="w-full">
+      {GOOGLE_CLIENT_ID && (
+        <div ref={containerRef} className={rendered ? 'flex w-full justify-center' : 'hidden'} />
+      )}
+      {(!GOOGLE_CLIENT_ID || !rendered) && (
+        <button
+          type="button"
+          onClick={onFallback}
+          disabled={disabled}
+          className="gf-btn-secondary w-full !py-2.5 disabled:opacity-60"
+        >
+          <GoogleIcon className="h-4 w-4" /> Continue with Google
+        </button>
+      )}
+    </div>
   );
 }
 
@@ -77,28 +166,44 @@ function KnowledgeIllustration() {
   );
 }
 
+const EMPTY_DETAILS = {
+  name: '',
+  username: '',
+  phone: '',
+  email: '',
+  password: '',
+  confirmPassword: '',
+};
+
 export default function LoginPage() {
   const [mode, setMode] = useState('login');
-  const [username, setUsername] = useState('');
+  const [identifier, setIdentifier] = useState('');
   const [password, setPassword] = useState('');
+  const [details, setDetails] = useState(EMPTY_DETAILS);
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [loading, setLoading] = useState(false);
-  const { login, register, enterDemo } = useAuth();
+
+  const { login, register, googleSignIn, enterDemo } = useAuth();
   const navigate = useNavigate();
 
-  const submit = async (event) => {
-    event.preventDefault();
+  const clearMessages = () => {
     setError('');
     setNotice('');
+  };
+
+  const switchMode = (next) => {
+    setMode(next);
+    clearMessages();
+  };
+
+  const handleLogin = async (event) => {
+    event.preventDefault();
+    clearMessages();
     setLoading(true);
     try {
-      if (mode === 'register') {
-        await register(username, username.split('@')[0] || 'student@demo.edu', password);
-      } else {
-        await login(username, password);
-      }
+      await login(identifier, password);
       navigate('/');
     } catch (err) {
       setError(err.response?.data?.error || 'Unable to sign in. Check your details or use the demo workspace.');
@@ -107,13 +212,96 @@ export default function LoginPage() {
     }
   };
 
+  const handleRegister = async (event) => {
+    event.preventDefault();
+    clearMessages();
+
+    const required = ['name', 'username', 'phone', 'email', 'password', 'confirmPassword'];
+    if (required.some((key) => !String(details[key] || '').trim())) {
+      setError('Please complete every field to create your account.');
+      return;
+    }
+    if (details.password !== details.confirmPassword) {
+      setError('Passwords do not match. Re-enter both passwords.');
+      return;
+    }
+    if (details.password.length < 8) {
+      setError('Password must be at least 8 characters.');
+      return;
+    }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(details.email.trim())) {
+      setError('Enter a valid email address.');
+      return;
+    }
+    if (!/^\+?[\d\s()-]{7,18}$/.test(details.phone.trim())) {
+      setError('Enter a valid mobile number, for example +91 98765 43210.');
+      return;
+    }
+
+    setLoading(true);
+    try {
+      await register({
+        name: details.name.trim(),
+        username: details.username.trim(),
+        phone: details.phone.trim(),
+        email: details.email.trim().toLowerCase(),
+        password: details.password,
+        confirmPassword: details.confirmPassword,
+      });
+      navigate('/');
+    } catch (err) {
+      setError(
+        err.response?.data?.error
+          || err.message
+          || 'Could not create your account. Try Google sign-in or the demo workspace.',
+      );
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleGoogleCredential = useCallback(
+    async (idToken) => {
+      clearMessages();
+      setLoading(true);
+      try {
+        await googleSignIn(idToken);
+        navigate('/');
+      } catch (err) {
+        setError(err.response?.data?.error || 'Google sign-in failed. Try the demo workspace.');
+      } finally {
+        setLoading(false);
+      }
+    },
+    [googleSignIn, navigate],
+  );
+
+  const handleGoogleFallback = useCallback(async () => {
+    clearMessages();
+    setNotice('Google OAuth is not configured here. Opening a demo Google profile instead.');
+    setLoading(true);
+    try {
+      await googleSignIn();
+      navigate('/');
+    } catch (err) {
+      setError('Could not open the Google demo profile. Use the demo workspace below.');
+    } finally {
+      setLoading(false);
+    }
+  }, [googleSignIn, navigate]);
+
   const startDemo = async () => {
     setLoading(true);
-    setError('');
-    await enterDemo();
+    clearMessages();
+    await enterDemo('password');
     setLoading(false);
     navigate('/');
   };
+
+  const field = (key) => ({
+    value: details[key],
+    onChange: (event) => setDetails((prev) => ({ ...prev, [key]: event.target.value })),
+  });
 
   return (
     <div className="min-h-screen bg-canvas lg:flex">
@@ -127,7 +315,7 @@ export default function LoginPage() {
         </div>
 
         <div className="flex flex-1 items-center justify-center py-10">
-          <div className="w-full max-w-[420px] animate-fade-up">
+          <div className="w-full max-w-[460px] animate-fade-up">
             <div className="mb-7">
               <div className="mb-3 inline-flex items-center gap-1.5 rounded-full border border-indigo-200 bg-indigo-50 px-3 py-1 text-[11px] font-semibold text-indigo-700">
                 <Sparkles className="h-3.5 w-3.5" /> AI diagnostic study companion
@@ -147,7 +335,7 @@ export default function LoginPage() {
               ].map((tab) => (
                 <button
                   key={tab.id}
-                  onClick={() => { setMode(tab.id); setError(''); setNotice(''); }}
+                  onClick={() => switchMode(tab.id)}
                   className={`rounded-lg px-4 py-2 text-[13px] font-semibold transition ${mode === tab.id ? 'bg-white text-ink shadow-sm ring-1 ring-slate-200' : 'text-muted hover:text-ink'}`}
                 >
                   {tab.label}
@@ -166,55 +354,140 @@ export default function LoginPage() {
               </div>
             )}
 
-            <form onSubmit={submit} className="space-y-4">
-              <div>
-                <label className="gf-label" htmlFor="email">Email or username</label>
-                <div className="relative">
-                  <Mail className="absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
-                  <input
-                    id="email"
-                    className="gf-input !pl-10"
-                    value={username}
-                    onChange={(event) => setUsername(event.target.value)}
-                    placeholder="alex.morgan@student.edu"
-                    autoComplete="username"
-                    required
-                  />
+            {mode === 'login' && (
+              <form onSubmit={handleLogin} className="space-y-4">
+                <div>
+                  <label className="gf-label" htmlFor="identifier">Email or username</label>
+                  <div className="relative">
+                    <Mail className="absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                    <input
+                      id="identifier"
+                      className="gf-input !pl-10"
+                      value={identifier}
+                      onChange={(event) => setIdentifier(event.target.value)}
+                      placeholder="alex.morgan@student.edu"
+                      autoComplete="username"
+                      required
+                    />
+                  </div>
                 </div>
-              </div>
-              <div>
-                <div className="mb-1.5 flex items-center justify-between">
-                  <label className="gf-label !mb-0" htmlFor="password">Password</label>
-                  {mode === 'login' && <button type="button" className="text-[11px] font-semibold text-indigo-600 hover:text-indigo-800">Forgot password?</button>}
+                <div>
+                  <div className="mb-1.5 flex items-center justify-between">
+                    <label className="gf-label !mb-0" htmlFor="password">Password</label>
+                    <button type="button" className="text-[11px] font-semibold text-indigo-600 hover:text-indigo-800">Forgot password?</button>
+                  </div>
+                  <div className="relative">
+                    <LockKeyhole className="absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                    <input
+                      id="password"
+                      type={showPassword ? 'text' : 'password'}
+                      className="gf-input !pl-10 !pr-10"
+                      value={password}
+                      onChange={(event) => setPassword(event.target.value)}
+                      placeholder="Your password"
+                      autoComplete="current-password"
+                      required
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowPassword((value) => !value)}
+                      className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
+                      aria-label={showPassword ? 'Hide password' : 'Show password'}
+                    >
+                      {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                    </button>
+                  </div>
                 </div>
-                <div className="relative">
-                  <LockKeyhole className="absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
-                  <input
-                    id="password"
-                    type={showPassword ? 'text' : 'password'}
-                    className="gf-input !pl-10 !pr-10"
-                    value={password}
-                    onChange={(event) => setPassword(event.target.value)}
-                    placeholder="At least 8 characters"
-                    minLength={mode === 'register' ? 8 : undefined}
-                    autoComplete={mode === 'register' ? 'new-password' : 'current-password'}
-                    required
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setShowPassword(!showPassword)}
-                    className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
-                    aria-label={showPassword ? 'Hide password' : 'Show password'}
-                  >
-                    {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-                  </button>
+                <button type="submit" className="gf-btn-primary w-full !py-3" disabled={loading}>
+                  {loading ? 'Please wait…' : 'Sign in'}
+                  {!loading && <ArrowRight className="h-4 w-4" />}
+                </button>
+              </form>
+            )}
+
+            {mode === 'register' && (
+              <form onSubmit={handleRegister} className="space-y-4">
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <div>
+                    <label className="gf-label" htmlFor="name">Full name</label>
+                    <div className="relative">
+                      <UserRound className="absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                      <input id="name" className="gf-input !pl-10" placeholder="Alex Morgan" autoComplete="name" required {...field('name')} />
+                    </div>
+                  </div>
+                  <div>
+                    <label className="gf-label" htmlFor="username">Username</label>
+                    <div className="relative">
+                      <AtSign className="absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                      <input id="username" className="gf-input !pl-10" placeholder="alex_morgan" autoComplete="username" required {...field('username')} />
+                    </div>
+                  </div>
+                  <div>
+                    <label className="gf-label" htmlFor="phone">Mobile number</label>
+                    <div className="relative">
+                      <Phone className="absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                      <input id="phone" className="gf-input !pl-10" placeholder="+91 98765 43210" autoComplete="tel" inputMode="tel" required {...field('phone')} />
+                    </div>
+                  </div>
+                  <div>
+                    <label className="gf-label" htmlFor="email">Email address</label>
+                    <div className="relative">
+                      <Mail className="absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                      <input id="email" type="email" className="gf-input !pl-10" placeholder="alex.morgan@student.edu" autoComplete="email" required {...field('email')} />
+                    </div>
+                  </div>
                 </div>
-              </div>
-              <button type="submit" className="gf-btn-primary w-full !py-3" disabled={loading}>
-                {loading ? 'Please wait…' : mode === 'login' ? 'Sign in' : 'Create account'}
-                {!loading && <ArrowRight className="h-4 w-4" />}
-              </button>
-            </form>
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <div>
+                    <label className="gf-label" htmlFor="new-password">Password</label>
+                    <div className="relative">
+                      <LockKeyhole className="absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                      <input
+                        id="new-password"
+                        type={showPassword ? 'text' : 'password'}
+                        className="gf-input !pl-10 !pr-10"
+                        placeholder="At least 8 characters"
+                        autoComplete="new-password"
+                        minLength={8}
+                        required
+                        {...field('password')}
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowPassword((value) => !value)}
+                        className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
+                        aria-label={showPassword ? 'Hide password' : 'Show password'}
+                      >
+                        {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                      </button>
+                    </div>
+                  </div>
+                  <div>
+                    <label className="gf-label" htmlFor="confirm-password">Confirm password</label>
+                    <div className="relative">
+                      <ShieldCheck className="absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                      <input
+                        id="confirm-password"
+                        type={showPassword ? 'text' : 'password'}
+                        className="gf-input !pl-10"
+                        placeholder="Repeat your password"
+                        autoComplete="new-password"
+                        minLength={8}
+                        required
+                        {...field('confirmPassword')}
+                      />
+                    </div>
+                  </div>
+                </div>
+                <button type="submit" className="gf-btn-primary w-full !py-3" disabled={loading}>
+                  {loading ? 'Creating account…' : 'Create account'}
+                  {!loading && <ArrowRight className="h-4 w-4" />}
+                </button>
+                <p className="text-center text-[11px] leading-relaxed text-slate-400">
+                  By continuing, you agree to use GapFinder AI only for your own study material.
+                </p>
+              </form>
+            )}
 
             <div className="my-5 flex items-center gap-3">
               <div className="h-px flex-1 bg-slate-200" />
@@ -222,13 +495,11 @@ export default function LoginPage() {
               <div className="h-px flex-1 bg-slate-200" />
             </div>
 
-            <button
-              type="button"
-              onClick={() => setNotice('Google sign-in is not connected in this demo. Use the demo workspace below.')}
-              className="gf-btn-secondary w-full !py-2.5"
-            >
-              <GoogleIcon className="h-4 w-4" /> Google
-            </button>
+            <GoogleAuthButton
+              onCredential={handleGoogleCredential}
+              onFallback={handleGoogleFallback}
+              disabled={loading}
+            />
 
             <button
               type="button"

@@ -14,18 +14,17 @@ import {
   Target,
 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
-import { resetDemoState } from '../data/demoApi';
 import { Card, PageHeader, SectionHeader, StatusBadge, Toast } from '../components/ui';
 import { DEMO_USER, SUBJECTS } from '../data/demoData';
 
 export default function SettingsPage() {
-  const { user, demo, logout } = useAuth();
+  const { user, demo, resetDemo, logout } = useAuth();
   const navigate = useNavigate();
   const [toast, setToast] = useState(null);
   const [preferences, setPreferences] = useState({ reminders: true, citations: true, compact: false });
 
   const reset = () => {
-    resetDemoState();
+    resetDemo();
     setToast({ tone: 'success', message: 'Demo data reset to the original ECE sample dataset.' });
   };
 

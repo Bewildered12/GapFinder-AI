@@ -39,14 +39,47 @@ class User(UserMixin, db.Model):
     username = db.Column(db.String(80), unique=True, nullable=False)
     email = db.Column(db.String(120), unique=True, nullable=False)
     password_hash = db.Column(db.String(256), nullable=False)
+    full_name = db.Column(db.String(120))
+    phone = db.Column(db.String(30))
+    email_verified = db.Column(db.Boolean, default=False, nullable=False)
+    auth_provider = db.Column(db.String(20), default="password", nullable=False)
+    google_sub = db.Column(db.String(255), unique=True)
     created_at = db.Column(db.DateTime, default=lambda: datetime.now(timezone.utc))
 
     materials = db.relationship("Material", backref="user", lazy=True, cascade="all, delete-orphan")
     quizzes = db.relationship("QuizAttempt", backref="user", lazy=True, cascade="all, delete-orphan")
     topic_scores = db.relationship("TopicScore", backref="user", lazy=True, cascade="all, delete-orphan")
 
+    def initials(self):
+        parts = (self.full_name or self.username or "Student").strip().split()
+        return "".join(part[0].upper() for part in parts[:2]) or "AM"
+
     def to_dict(self):
-        return {"id": self.id, "username": self.username, "email": self.email}
+        name = self.full_name or self.username
+        return {
+            "id": self.id,
+            "username": self.username,
+            "email": self.email,
+            "name": name,
+            "fullName": name,
+            "phone": self.phone or "",
+            "initials": self.initials(),
+            "emailVerified": bool(self.email_verified),
+            "provider": self.auth_provider or "password",
+        }
+
+
+class PendingRegistration(db.Model):
+    """Short-lived OTP challenge for two-step account creation."""
+
+    __tablename__ = "pending_registrations"
+    id = db.Column(db.Integer, primary_key=True)
+    token = db.Column(db.String(64), unique=True, nullable=False, index=True)
+    payload = db.Column(db.Text, nullable=False)
+    otp_hash = db.Column(db.String(256), nullable=False)
+    expires_at = db.Column(db.DateTime, nullable=False)
+    attempts = db.Column(db.Integer, default=0, nullable=False)
+    created_at = db.Column(db.DateTime, default=lambda: datetime.now(timezone.utc).replace(tzinfo=None))
 
 
 class Material(db.Model):

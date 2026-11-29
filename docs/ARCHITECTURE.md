@@ -17,7 +17,7 @@ flowchart LR
 
 The React client is organised around a persistent shell and ten screens. `src/components/Layout.jsx` renders grouped navigation, the sticky top bar, the command palette, and the mobile drawer. `src/components/ui.jsx` provides shared cards, badges, progress indicators, tabs, modals, toasts, and state components. Visual tokens are declared once in `src/index.css` with Tailwind CSS 4's `@theme` block; see the [UI design system](UI.md) for the full palette, route map, and component catalogue.
 
-`src/api.js` is the boundary between screens and data. Each exported function chooses the Flask endpoint or the local demo adapter based on `gapfinder-demo-mode` in `localStorage`. The adapter mirrors live response shapes and keeps mutable state in `gapfinder-demo-state-v1`. This lets the entire interface — including the gap report and revision planner — run without Postgres or Gemini, while live mode still follows the retrieval/generation path below.
+`src/api.js` is the boundary between screens and data. Each exported function chooses the Flask endpoint or the local demo adapter based on `gapfinder-demo-mode` in `localStorage`. The adapter mirrors live response shapes and keeps mutable state in `gapfinder-demo-state-v1`, with the active profile in a separate key and a reserved key for the paused OTP challenge. This lets the entire interface — including direct registration, Google sign-in, the gap report, and the revision planner — run without Postgres or Gemini, while live mode still follows the retrieval/generation path below.
 
 The centre-piece client flow is:
 
@@ -57,7 +57,8 @@ The project targets a small, per-user corpus of study material. TF-IDF keeps ret
 
 | Model | Purpose |
 | --- | --- |
-| `User` | Account and hashed password |
+| `User` | Account, profile, auth provider, and hashed password |
+| `PendingRegistration` | Short-lived OTP challenge and attempt counter |
 | `Material` | Uploaded file name, type, and extracted text |
 | `MaterialAnalysis` | File size, page count, detected topics, and chunk count for the upload analysis card |
 | `TopicMap` | Parent topics and subtopics with exam frequency |

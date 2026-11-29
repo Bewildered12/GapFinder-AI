@@ -37,13 +37,33 @@ export const login = (username, password) => route(
   password,
 );
 
-export const register = (username, email, password) => route(
-  () => api.post('/auth/register', { username, email, password }),
+export const register = (payload) => route(
+  () => api.post('/auth/register', payload),
   demoApi.register,
-  username,
-  email,
-  password,
+  payload,
 );
+
+// Paused in the UI: kept so OTP registration can be restored without rewiring
+// the backend or demo adapter.
+export const registerStart = (payload) => route(
+  () => api.post('/auth/register/start', payload),
+  demoApi.registerStart,
+  payload,
+);
+
+export const registerVerify = (token, otp) => route(
+  () => api.post('/auth/register/verify', { token, otp }),
+  demoApi.registerVerify,
+  token,
+  otp,
+);
+
+// Without a configured Google client, the button opens the demo Google profile
+// instead of sending an unauthenticated request to the Flask API.
+export const googleSignIn = (idToken) => {
+  if (isDemoMode() || !idToken) return demoApi.googleSignIn(idToken);
+  return api.post('/auth/google', { id_token: idToken });
+};
 
 export const logout = () => route(() => api.post('/auth/logout'), demoApi.logout);
 

@@ -34,7 +34,7 @@ Upload material -> Build topic map -> Diagnostic quiz -> Gap report -> Revision 
 
 - **Explore instantly:** open the [live demo](https://gapfinder-ai-alpha.vercel.app) and choose **Continue as demo student**. No account, backend, or API key is needed; the demo runs on seeded ECE sample data in your browser.
 - **Explore locally:** run `npm ci && npm run dev`, then choose **Continue as demo student** at `http://localhost:5173`.
-- **Use your own material:** run the Flask API, create an account, then upload a syllabus and notes to generate grounded quizzes and explanations. Do not upload sensitive or identifiable documents.
+- **Use your own material:** run the Flask API, create an account with your name, username, mobile number, email, password, and confirmation, or use Google sign-in. Upload a syllabus and notes to generate grounded quizzes and explanations. OTP verification is paused in the UI; Google sign-in uses OAuth when configured and opens a demo Google profile otherwise. Do not upload sensitive or identifiable documents.
 
 ## At a glance
 
@@ -56,7 +56,7 @@ Upload material -> Build topic map -> Diagnostic quiz -> Gap report -> Revision 
 - **Personalized revision plan** with day-by-day sessions, priority labels, and completion tracking.
 - **Explain Topic** chat that answers only from uploaded material and shows grounded sources or a clear "not found" state.
 - **Progress analytics** with interactive score trends, topic-level movement, and attempt history.
-- **Account system** with real sign-up/sign-in and saved materials, quizzes, and plans.
+- **Account system** with full profile sign-up, Google sign-in, and saved materials, quizzes, and plans.
 - **Demo workspace** with realistic ECE sample data for exploring every screen without setup.
 - **Polished UI shell** with a persistent grouped sidebar, mobile drawer, sticky top bar, notifications, help, profile menu, and `⌘K` / `Ctrl+K` command palette.
 - **Consistent design system** with reusable cards, badges, progress rings, tabs, modals, toasts, skeletons, and empty states.
@@ -75,6 +75,7 @@ Screenshots are illustrative and use sample data; the [live demo](https://gapfin
 - **Palette:** navy `#172554`, indigo `#6366F1`, lavender `#EEF2FF`, canvas `#F8FAFC`; weak / medium / strong use `#EF4444`, `#F59E0B`, and `#10B981`.
 - **Typography:** Inter with tight headings and tabular numerals for scores and dates.
 - **Shell:** grouped left navigation (Workspace, Diagnose, Improve), mobile drawer, and a sticky top bar with search, notifications, help, and profile menus.
+- **Authentication:** responsive sign-in, direct account creation, and Google sign-in as one option alongside email and the demo workspace.
 - **Page rhythm:** kicker → title → subtitle → actions, followed by card-based sections with restrained shadows and borders.
 - **States:** skeleton loading, thoughtful empty states, error toasts, and success confirmations are built into the shared component layer.
 - **Data visualisation:** Recharts powers score trends and topic movement; status colors and progress rings make severity scannable at a glance.
@@ -147,7 +148,7 @@ npm ci
 npm run dev
 ```
 
-The app opens at `http://localhost:5173` and proxies `/api` requests to the Flask server. Choose **Continue as demo student** for the full ECE dataset; the live API is only needed for your own accounts and documents.
+The app opens at `http://localhost:5173` and proxies `/api` requests to the Flask server. Choose **Continue as demo student** for the full ECE dataset; the live API is only needed for your own accounts and documents. Account creation now signs you in immediately; OTP endpoints remain available in the API but are not shown in the UI. See [Google sign-in](docs/GOOGLE_SIGNIN.md) to enable the OAuth button.
 
 ### 3. Windows quick start
 
@@ -173,6 +174,7 @@ npm run check   # backend tests + frontend build; requires Python
 - [UI design system](docs/UI.md) — palette, components, routes, responsive behavior, and demo mode
 - [Architecture](docs/ARCHITECTURE.md) — retrieval/generation boundary, storage, frontend structure, and tradeoffs
 - [API reference](docs/API.md) — endpoints, authentication, and the frontend demo adapter
+- [Google sign-in](docs/GOOGLE_SIGNIN.md) — OAuth client setup, environment variables, and demo fallback
 - [Deployment](docs/DEPLOYMENT.md) — Vercel Services, environment variables, and production notes
 - [Contributing](CONTRIBUTING.md) — local workflow and pull request checklist
 - [Security policy](SECURITY.md) — private vulnerability reporting and data handling
@@ -217,7 +219,7 @@ npm run check   # backend tests + frontend build; requires Python
 
 ## Data privacy
 
-This repository contains source code and illustrative screenshots only. It contains no API keys, passwords, or personal data. Uploaded files, local databases, and the local retrieval cache are created at runtime and excluded from version control. Demo mode stores only seeded sample data in browser `localStorage` (`gapfinder-demo-mode` and `gapfinder-demo-state-v1`); use **Settings → Reset demo data** to clear saved demo changes. The app is intended for educational study material; do not upload sensitive or identifiable documents.
+This repository contains source code and illustrative screenshots only. It contains no API keys, passwords, or personal data. Uploaded files, local databases, and the local retrieval cache are created at runtime and excluded from version control. Demo mode stores only seeded sample data in browser `localStorage` (`gapfinder-demo-mode`, `gapfinder-demo-state-v1`, `gapfinder-demo-user-v1`, and `gapfinder-demo-registration-v1`); use **Settings → Reset demo data** to clear saved demo changes. The app is intended for educational study material; do not upload sensitive or identifiable documents.
 
 See [SECURITY.md](SECURITY.md) to report a vulnerability privately.
 

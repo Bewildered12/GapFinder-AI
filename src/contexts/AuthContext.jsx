@@ -1,6 +1,7 @@
 import { createContext, useContext, useEffect, useState } from 'react';
 import {
   getMe,
+  googleSignIn as apiGoogleSignIn,
   isDemoMode,
   login as apiLogin,
   logout as apiLogout,
@@ -8,6 +9,7 @@ import {
   setDemoMode,
 } from '../api';
 import { DEMO_USER } from '../data/demoData';
+import { getActiveDemoUser, resetDemoState } from '../data/demoApi';
 
 const AuthContext = createContext(null);
 
@@ -18,7 +20,7 @@ export function AuthProvider({ children }) {
 
   useEffect(() => {
     if (isDemoMode()) {
-      setUser(DEMO_USER);
+      setUser(getActiveDemoUser());
       setLoading(false);
       return;
     }
@@ -34,18 +36,32 @@ export function AuthProvider({ children }) {
     return res.data;
   };
 
-  const register = async (username, email, password) => {
-    const res = await apiRegister(username, email, password);
+  const register = async (payload) => {
+    const res = await apiRegister(payload);
     setUser(res.data.user);
     return res.data;
   };
 
-  const enterDemo = async () => {
+  const googleSignIn = async (idToken) => {
+    const usingDemo = !idToken || isDemoMode();
+    const res = await apiGoogleSignIn(idToken);
+    if (usingDemo) {
+      setDemoMode(true);
+      setDemo(true);
+    }
+    setUser(res.data.user);
+    return res.data;
+  };
+
+  const enterDemo = async (provider = 'password') => {
     setDemoMode(true);
     setDemo(true);
-    setUser(DEMO_USER);
+    const nextUser = provider === 'google'
+      ? { ...DEMO_USER, provider: 'google', authProvider: 'google', emailVerified: true }
+      : getActiveDemoUser();
+    setUser(nextUser);
     setLoading(false);
-    return DEMO_USER;
+    return nextUser;
   };
 
   const logout = async () => {
@@ -55,8 +71,26 @@ export function AuthProvider({ children }) {
     setUser(null);
   };
 
+  const resetDemo = () => {
+    resetDemoState();
+    setDemoMode(true);
+    setDemo(true);
+    setUser(DEMO_USER);
+  };
+
   return (
-    <AuthContext.Provider value={{ user, loading, demo, login, register, enterDemo, logout }}>
+    <AuthContext.Provider value={{
+      user,
+      loading,
+      demo,
+      login,
+      register,
+      googleSignIn,
+      enterDemo,
+      resetDemo,
+      logout,
+    }}
+    >
       {children}
     </AuthContext.Provider>
   );

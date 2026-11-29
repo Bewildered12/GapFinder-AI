@@ -12,6 +12,8 @@ import {
 } from './demoData';
 
 const STORAGE_KEY = 'gapfinder-demo-state-v1';
+const USER_KEY = 'gapfinder-demo-user-v1';
+const REGISTRATION_KEY = 'gapfinder-demo-registration-v1';
 const wait = (ms = 260) => new Promise((resolve) => setTimeout(resolve, ms));
 const clone = (value) => JSON.parse(JSON.stringify(value));
 
@@ -22,6 +24,7 @@ const defaults = () => ({
   quizAttempts: [],
   completedTasks: {},
   chatMessages: [],
+  users: [],
 });
 
 function readState() {
@@ -35,6 +38,7 @@ function readState() {
       materials: parsed.materials?.length ? parsed.materials : clone(seedMaterials),
       attempts: parsed.attempts?.length ? parsed.attempts : clone(seedAttempts),
       plan: parsed.plan || clone(seedPlan),
+      users: Array.isArray(parsed.users) ? parsed.users : [],
     };
   } catch {
     return defaults();
@@ -56,22 +60,225 @@ function update(mutator) {
   return result;
 }
 
+export function getActiveDemoUser() {
+  try {
+    return JSON.parse(localStorage.getItem(USER_KEY)) || DEMO_USER;
+  } catch {
+    return DEMO_USER;
+  }
+}
+
+function setActiveDemoUser(user) {
+  try {
+    localStorage.setItem(USER_KEY, JSON.stringify(user));
+  } catch {
+    // Ignore storage failures; the current session still has the user in memory.
+  }
+}
+
+function clearActiveDemoUser() {
+  try {
+    localStorage.removeItem(USER_KEY);
+  } catch {
+    // Ignore storage failures.
+  }
+}
+
+function readPendingRegistration() {
+  try {
+    return JSON.parse(localStorage.getItem(REGISTRATION_KEY));
+  } catch {
+    return null;
+  }
+}
+
+function clearPendingRegistration() {
+  try {
+    localStorage.removeItem(REGISTRATION_KEY);
+  } catch {
+    // Ignore storage failures.
+  }
+}
+
+function simpleHash(text) {
+  let hash = 0;
+  for (let index = 0; index < text.length; index += 1) {
+    hash = (hash * 31 + text.charCodeAt(index)) | 0;
+  }
+  return `simple-${(hash >>> 0).toString(16)}`;
+}
+
+async function hashPassword(text) {
+  if (globalThis.crypto?.subtle) {
+    try {
+      const digest = await globalThis.crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
+      return `sha256-${Array.from(new Uint8Array(digest)).map((byte) => byte.toString(16).padStart(2, '0')).join('')}`;
+    } catch {
+      // Fall through to the non-secure-context hash below.
+    }
+  }
+  return simpleHash(text);
+}
+
+function initialsFor(name) {
+  const parts = String(name || 'Student').trim().split(/\s+/).slice(0, 2);
+  return parts.map((part) => part[0]?.toUpperCase() || '').join('') || 'AM';
+}
+
+function makeDemoUser(profile, provider = 'password') {
+  return {
+    ...DEMO_USER,
+    id: Date.now(),
+    name: profile.name,
+    fullName: profile.name,
+    username: profile.username,
+    email: profile.email,
+    phone: profile.phone || '',
+    initials: initialsFor(profile.name),
+    passwordHash: profile.passwordHash,
+    provider,
+    authProvider: provider,
+    emailVerified: provider !== 'password',
+  };
+}
+
+async function prepareRegistration(payload = {}) {
+  const name = String(payload.name || '').trim();
+  const username = String(payload.username || '').trim();
+  const phone = String(payload.phone || '').trim();
+  const email = String(payload.email || '').trim().toLowerCase();
+  const password = String(payload.password || '');
+
+  if (!name || !username || !phone || !email || !password || !payload.confirmPassword) {
+    throw new Error('Please complete every field.');
+  }
+  if (name.length < 2) throw new Error('Name must be at least 2 characters.');
+  if (!/^[A-Za-z0-9_.-]{3,30}$/.test(username)) {
+    throw new Error('Username must be 3-30 characters and use only letters, numbers, dots, hyphens, or underscores.');
+  }
+  if (password !== payload.confirmPassword) throw new Error('Passwords do not match.');
+  if (password.length < 8) throw new Error('Password must be at least 8 characters.');
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new Error('Enter a valid email address.');
+  if (!/^\+?[\d\s()-]{7,18}$/.test(phone)) throw new Error('Enter a valid mobile number.');
+
+  return { name, username, phone, email, password, passwordHash: await hashPassword(password) };
+}
+
+function assertNoDuplicateUser(profile) {
+  const users = readState().users || [];
+  if (users.some((user) => user.username?.toLowerCase() === profile.username.toLowerCase())) {
+    throw new Error('Username is already registered.');
+  }
+  if (users.some((user) => user.email?.toLowerCase() === profile.email)) {
+    throw new Error('Email is already registered.');
+  }
+  if (users.some((user) => user.phone === profile.phone)) {
+    throw new Error('Mobile number is already registered.');
+  }
+}
+
 export function resetDemoState() {
   writeState(defaults());
+  clearActiveDemoUser();
+  clearPendingRegistration();
 }
 
 export const demoApi = {
   getMe: async () => {
     await wait(80);
-    return { data: { user: DEMO_USER } };
+    return { data: { user: getActiveDemoUser() } };
   },
-  login: async () => {
+  login: async (username = '', password = '') => {
     await wait(400);
-    return { data: { user: DEMO_USER, message: 'Signed in to demo' } };
+    const identifier = String(username).trim().toLowerCase();
+    const passwordHash = await hashPassword(String(password));
+    const users = readState().users || [];
+    const match = users.find((user) => (
+      (user.username?.toLowerCase() === identifier || user.email?.toLowerCase() === identifier)
+      && user.passwordHash === passwordHash
+    ));
+    if (match) {
+      setActiveDemoUser(match);
+      return { data: { user: match, message: 'Signed in' } };
+    }
+    return { data: { user: getActiveDemoUser(), message: 'Signed in to demo' } };
   },
-  register: async () => demoApi.login(),
+  register: async (payload = {}) => {
+    await wait(520);
+    const profile = await prepareRegistration(payload);
+    assertNoDuplicateUser(profile);
+    const user = makeDemoUser(profile);
+    update((state) => {
+      state.users = [...(state.users || []), user];
+    });
+    setActiveDemoUser(user);
+    return { data: { message: 'Account created', user } };
+  },
+  // Kept available for when OTP verification is resumed; the current UI does
+  // not call this path.
+  registerStart: async (payload = {}) => {
+    await wait(620);
+    const profile = await prepareRegistration(payload);
+    assertNoDuplicateUser(profile);
+
+    const code = String(Math.floor(100000 + Math.random() * 900000));
+    const token = `demo-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+    try {
+      localStorage.setItem(REGISTRATION_KEY, JSON.stringify({
+        ...profile,
+        code,
+        expiresAt: Date.now() + 10 * 60 * 1000,
+      }));
+    } catch {
+      // Registration still works for this session even if storage is blocked.
+    }
+    return {
+      data: {
+        message: 'Verification code generated',
+        token,
+        email: profile.email,
+        devOtp: code,
+        expiresIn: 600,
+      },
+    };
+  },
+  registerVerify: async (token, otp) => {
+    await wait(700);
+    const pending = readPendingRegistration();
+    if (!pending || !token || !String(token).startsWith('demo-')) {
+      throw new Error('Verification session expired. Start registration again.');
+    }
+    if (pending.expiresAt < Date.now()) {
+      clearPendingRegistration();
+      throw new Error('That code has expired. Request a new one.');
+    }
+    if (String(otp) !== pending.code) throw new Error('Incorrect verification code.');
+
+    const user = makeDemoUser(pending);
+    update((state) => {
+      state.users = [...(state.users || []), user];
+    });
+    setActiveDemoUser(user);
+    clearPendingRegistration();
+    return { data: { message: 'Account verified', user } };
+  },
+  googleSignIn: async () => {
+    await wait(520);
+    const user = makeDemoUser(
+      {
+        name: DEMO_USER.username,
+        username: 'alex.morgan.google',
+        email: 'alex.morgan@gmail.com',
+        phone: DEMO_USER.phone || '+91 98765 43210',
+      },
+      'google',
+    );
+    setActiveDemoUser(user);
+    return { data: { user, message: 'Signed in with Google (demo)' } };
+  },
   logout: async () => {
     await wait(120);
+    clearActiveDemoUser();
     return { data: { message: 'Signed out of demo' } };
   },
 

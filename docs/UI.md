@@ -38,7 +38,7 @@ The content area is capped at a comfortable reading width and animates gently on
 
 | Path | Screen | Purpose |
 | --- | --- | --- |
-| `/login` | Sign in / sign up | Email auth plus **Continue as demo student** |
+| `/login` | Sign in / sign up | Email auth, direct profile sign-up, Google sign-in as an option, and **Continue as demo student** |
 | `/` | Overview | Knowledge score, weak topics, next actions, recent activity |
 | `/upload` | My materials | Drag/drop upload, source list, indexing states, and analysis summary |
 | `/topic-map` | Topic map | Syllabus hierarchy with mastery and exam frequency |
@@ -73,6 +73,7 @@ Every data-driven screen is expected to show more than a spinner:
 - **Error** — a toast with a clear message, never a silent failure.
 - **Success** — a confirmation toast after actions such as submissions and resets, plus a structured analysis card after a document is indexed.
 - **Progress** — animated bars, rings, and tabular percentages with bounded values.
+- **Auth options** — Google sign-in is one option beside email and the demo workspace; email sign-up completes in one step because OTP verification is paused.
 - **Confirmation** — a modal for destructive actions such as deleting a source.
 
 Simulated latency in demo mode is intentional; it makes these states visible during a presentation.
@@ -88,9 +89,9 @@ Simulated latency in demo mode is intentional; it makes these states visible dur
 
 Demo mode is a presentation path, not a separate frontend. `src/api.js` checks `localStorage['gapfinder-demo-mode']`; when enabled, every exported API function calls `src/data/demoApi.js` instead of Axios. The adapter mirrors live response shapes and adds simulated latency.
 
-Mutable demo state lives in `localStorage['gapfinder-demo-state-v1']` and includes materials, quiz attempts, the revision plan, completed tasks, and chat messages. **Settings → Reset demo data** restores the original ECE sample dataset. Exiting demo clears the mode flag and user session but does not erase saved demo state until it is reset.
+Mutable demo state lives in `localStorage['gapfinder-demo-state-v1']` and includes materials, quiz attempts, the revision plan, completed tasks, chat messages, and locally created accounts. The active profile is kept in `gapfinder-demo-user-v1`; `gapfinder-demo-registration-v1` is reserved for the paused OTP flow. **Settings → Reset demo data** restores the original ECE sample dataset and clears all three. Exiting demo clears the mode flag and active user but leaves saved demo state until it is reset.
 
-The seeded student is an ECE final-year preparing for **18 Dec 2026**, with four subjects, 42 syllabus topics, 11 assessed topics, five sources, four diagnostic attempts, and a five-day plan. Google sign-in is shown as an option but intentionally displays a notice in the demo; use the demo workspace or email sign-up instead.
+The seeded student is an ECE final-year preparing for **18 Dec 2026**, with four subjects, 42 syllabus topics, 11 assessed topics, five sources, four diagnostic attempts, and a five-day plan. Registration asks for full name, username, mobile number, email, password, and confirmation, then signs the student in directly. The Google button uses Google Identity Services when `VITE_GOOGLE_CLIENT_ID` is configured, and otherwise opens a demo Google profile.
 
 ## Extending the UI
 

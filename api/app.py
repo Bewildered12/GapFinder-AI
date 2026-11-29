@@ -9,12 +9,12 @@ import os
 import json
 import re
 import secrets
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from functools import wraps
 
 from flask import Flask, request, jsonify, session
 from flask_cors import CORS
-from sqlalchemy import func
+from sqlalchemy import func, inspect, text
 from sqlalchemy.exc import IntegrityError
 from werkzeug.security import generate_password_hash, check_password_hash
 from werkzeug.utils import secure_filename
@@ -27,6 +27,7 @@ from server.models import (
     User,
     Material,
     MaterialAnalysis,
+    PendingRegistration,
     TopicMap,
     QuizAttempt,
     QuizQuestion,
@@ -119,39 +120,91 @@ def current_user():
 # ---------------------------------------------------------------------------
 USERNAME_PATTERN = re.compile(r"^[A-Za-z0-9_.-]{3,30}$")
 EMAIL_PATTERN = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+PHONE_PATTERN = re.compile(r"^\+?[0-9][0-9\s()-]{6,20}$")
+OTP_TTL_SECONDS = 600
+MAX_OTP_ATTEMPTS = 5
+DEV_OTP_VISIBLE = os.environ.get("ALLOW_DEV_OTP", "false").lower() == "true"
+
+
+def utc_now():
+    """Naive UTC value for portable SQLite/Postgres DateTime comparisons."""
+    return datetime.now(timezone.utc).replace(tzinfo=None)
+
+
+def duplicate_user_field(name, username, email, phone, exclude_id=None):
+    """Return the first conflicting field label, if any."""
+    filters = (
+        (func.lower(User.username) == username.lower())
+        | (func.lower(User.email) == email.lower())
+    )
+    if phone:
+        filters = filters | (User.phone == phone)
+    query = User.query.filter(filters)
+    if exclude_id:
+        query = query.filter(User.id != exclude_id)
+    existing = query.first()
+    if not existing:
+        return None
+    if existing.username.lower() == username.lower():
+        return "Username"
+    if existing.email.lower() == email.lower():
+        return "Email"
+    return "Mobile number"
 
 
 @app.route("/api/auth/register", methods=["POST"])
 def register():
+    """Direct sign-up. OTP verification is available but paused in the UI."""
     data = request.get_json(silent=True) or {}
-    username = data.get("username", "").strip()
-    email = data.get("email", "").strip().lower()
-    password = data.get("password", "")
+    name = str(data.get("name") or "").strip()
+    username = str(data.get("username") or "").strip()
+    phone = str(data.get("phone") or "").strip()
+    email = str(data.get("email") or "").strip().lower()
+    password = data.get("password") or ""
+    confirm_password = data.get("confirmPassword") or data.get("confirm_password") or ""
+    full_signup = bool(name or phone or confirm_password)
 
     if not username or not email or not password:
         return jsonify({"error": "All fields are required"}), 400
+    if full_signup and not all([name, phone, confirm_password]):
+        return jsonify({"error": "Name, mobile number, and confirm password are required."}), 400
+    if full_signup and (len(name) < 2 or len(name) > 120):
+        return jsonify({"error": "Name must be 2-120 characters."}), 400
     if not USERNAME_PATTERN.fullmatch(username):
         return jsonify({
             "error": "Username must be 3-30 characters and use only letters, numbers, dots, hyphens, or underscores."
         }), 400
     if not EMAIL_PATTERN.fullmatch(email):
         return jsonify({"error": "Enter a valid email address."}), 400
+    if full_signup and not PHONE_PATTERN.fullmatch(phone):
+        return jsonify({"error": "Enter a valid mobile number."}), 400
     if len(password) < 8:
         return jsonify({"error": "Password must be at least 8 characters."}), 400
     if len(password) > 128:
         return jsonify({"error": "Password must be at most 128 characters."}), 400
+    if full_signup and password != confirm_password:
+        return jsonify({"error": "Passwords do not match."}), 400
 
-    existing = User.query.filter(
-        (func.lower(User.username) == username.lower()) | (func.lower(User.email) == email)
-    ).first()
-    if existing:
-        field = "Username" if existing.username.lower() == username.lower() else "Email"
-        return jsonify({"error": f"{field} is already registered."}), 409
+    if full_signup:
+        conflict = duplicate_user_field(name, username, email, phone)
+        if conflict:
+            return jsonify({"error": f"{conflict} is already registered."}), 409
+    else:
+        existing = User.query.filter(
+            (func.lower(User.username) == username.lower()) | (func.lower(User.email) == email)
+        ).first()
+        if existing:
+            field = "Username" if existing.username.lower() == username.lower() else "Email"
+            return jsonify({"error": f"{field} is already registered."}), 409
 
     user = User(
         username=username,
         email=email,
         password_hash=generate_password_hash(password),
+        full_name=name or None,
+        phone=phone or None,
+        email_verified=False,
+        auth_provider="password",
     )
     db.session.add(user)
     try:
@@ -163,6 +216,123 @@ def register():
     session.clear()
     session["user_id"] = user.id
     return jsonify({"message": "Registered successfully", "user": user.to_dict()}), 201
+
+
+@app.route("/api/auth/register/start", methods=["POST"])
+def register_start():
+    """Create a short-lived OTP challenge. No account exists until verify."""
+    data = request.get_json(silent=True) or {}
+    name = str(data.get("name") or "").strip()
+    username = str(data.get("username") or "").strip()
+    phone = str(data.get("phone") or "").strip()
+    email = str(data.get("email") or "").strip().lower()
+    password = data.get("password") or ""
+    confirm_password = data.get("confirmPassword") or data.get("confirm_password") or ""
+
+    if not all([name, username, phone, email, password, confirm_password]):
+        return jsonify({"error": "All fields are required"}), 400
+    if len(name) < 2 or len(name) > 120:
+        return jsonify({"error": "Name must be 2-120 characters."}), 400
+    if not USERNAME_PATTERN.fullmatch(username):
+        return jsonify({"error": "Username must be 3-30 characters and use only letters, numbers, dots, hyphens, or underscores."}), 400
+    if not EMAIL_PATTERN.fullmatch(email):
+        return jsonify({"error": "Enter a valid email address."}), 400
+    if not PHONE_PATTERN.fullmatch(phone):
+        return jsonify({"error": "Enter a valid mobile number."}), 400
+    if len(password) < 8 or len(password) > 128:
+        return jsonify({"error": "Password must be 8-128 characters."}), 400
+    if password != confirm_password:
+        return jsonify({"error": "Passwords do not match."}), 400
+
+    conflict = duplicate_user_field(name, username, email, phone)
+    if conflict:
+        return jsonify({"error": f"{conflict} is already registered."}), 409
+
+    code = f"{secrets.randbelow(1_000_000):06d}"
+    token = secrets.token_urlsafe(24)
+    payload = {
+        "name": name,
+        "username": username,
+        "phone": phone,
+        "email": email,
+        "password_hash": generate_password_hash(password),
+    }
+    now = utc_now()
+    PendingRegistration.query.filter(PendingRegistration.expires_at < now).delete()
+    pending = PendingRegistration(
+        token=token,
+        payload=json.dumps(payload),
+        otp_hash=generate_password_hash(code),
+        expires_at=now + timedelta(seconds=OTP_TTL_SECONDS),
+        attempts=0,
+    )
+    db.session.add(pending)
+    db.session.commit()
+
+    response = {
+        "message": "Verification code generated",
+        "token": token,
+        "email": email,
+        "expiresIn": OTP_TTL_SECONDS,
+    }
+    if DEV_OTP_VISIBLE:
+        response["devOtp"] = code
+    return jsonify(response), 202
+
+
+@app.route("/api/auth/register/verify", methods=["POST"])
+def register_verify():
+    """Exchange a valid OTP for a real user session."""
+    data = request.get_json(silent=True) or {}
+    token = str(data.get("token") or "").strip()
+    otp = str(data.get("otp") or "").strip()
+
+    if not token or not re.fullmatch(r"\d{6}", otp):
+        return jsonify({"error": "Provide a token and a 6-digit code."}), 400
+
+    pending = PendingRegistration.query.filter_by(token=token).first()
+    if not pending:
+        return jsonify({"error": "Verification session not found."}), 404
+    if pending.expires_at < utc_now():
+        db.session.delete(pending)
+        db.session.commit()
+        return jsonify({"error": "That code has expired. Start registration again."}), 400
+    if pending.attempts >= MAX_OTP_ATTEMPTS:
+        db.session.delete(pending)
+        db.session.commit()
+        return jsonify({"error": "Too many incorrect attempts. Start registration again."}), 429
+
+    if not check_password_hash(pending.otp_hash, otp):
+        pending.attempts += 1
+        db.session.commit()
+        remaining = MAX_OTP_ATTEMPTS - pending.attempts
+        return jsonify({"error": f"Incorrect code. {remaining} attempt(s) remaining."}), 400
+
+    payload = json.loads(pending.payload)
+    conflict = duplicate_user_field(
+        payload["name"], payload["username"], payload["email"], payload["phone"]
+    )
+    if conflict:
+        db.session.delete(pending)
+        db.session.commit()
+        return jsonify({"error": f"{conflict} is already registered."}), 409
+
+    user = User(
+        username=payload["username"],
+        email=payload["email"],
+        password_hash=payload["password_hash"],
+        full_name=payload["name"],
+        phone=payload["phone"],
+        email_verified=True,
+        auth_provider="password",
+    )
+    db.session.add(user)
+    db.session.delete(pending)
+    db.session.commit()
+
+    session.clear()
+    session["user_id"] = user.id
+    return jsonify({"message": "Account verified", "user": user.to_dict()}), 201
 
 
 @app.route("/api/auth/login", methods=["POST"])
@@ -183,6 +353,66 @@ def login():
     session.clear()
     session["user_id"] = user.id
     return jsonify({"message": "Logged in", "user": user.to_dict()})
+
+
+@app.route("/api/auth/google", methods=["POST"])
+def google_auth():
+    """Verify a Google ID token and sign in or create the matching account."""
+    client_id = os.environ.get("GOOGLE_CLIENT_ID", "").strip()
+    if not client_id:
+        return jsonify({"error": "Google sign-in is not configured. Set GOOGLE_CLIENT_ID."}), 503
+
+    data = request.get_json(silent=True) or {}
+    id_token = data.get("id_token") or data.get("idToken") or data.get("credential")
+    if not id_token:
+        return jsonify({"error": "Google credential is required."}), 400
+
+    try:
+        from google.auth.transport.requests import Request
+        from google.oauth2.id_token import verify_oauth2_token
+        claims = verify_oauth2_token(id_token, Request(), client_id)
+    except Exception:
+        return jsonify({"error": "Google credential could not be verified."}), 401
+
+    email = str(claims.get("email") or "").strip().lower()
+    subject = claims.get("sub")
+    if not email or not subject:
+        return jsonify({"error": "Google account did not return an email."}), 400
+    if not claims.get("email_verified", False):
+        return jsonify({"error": "Verify your email with Google before signing in."}), 403
+
+    user = User.query.filter_by(google_sub=subject).first()
+    if not user:
+        user = User.query.filter(func.lower(User.email) == email).first()
+
+    if user:
+        user.google_sub = subject
+        user.auth_provider = "google"
+        user.email_verified = True
+        if claims.get("name") and not user.full_name:
+            user.full_name = claims["name"]
+    else:
+        base = re.sub(r"[^A-Za-z0-9_.-]", "", email.split("@")[0])[:24] or "student"
+        username = base
+        suffix = 1
+        while User.query.filter(func.lower(User.username) == username.lower()).first():
+            suffix += 1
+            username = f"{base}{suffix}"
+        user = User(
+            username=username,
+            email=email,
+            password_hash=generate_password_hash(secrets.token_urlsafe(32)),
+            full_name=str(claims.get("name") or username)[:120],
+            email_verified=True,
+            auth_provider="google",
+            google_sub=subject,
+        )
+        db.session.add(user)
+
+    db.session.commit()
+    session.clear()
+    session["user_id"] = user.id
+    return jsonify({"message": "Signed in with Google", "user": user.to_dict()})
 
 
 @app.route("/api/auth/logout", methods=["POST"])
@@ -761,9 +991,27 @@ def rag_info():
 # ---------------------------------------------------------------------------
 # DB Init
 # ---------------------------------------------------------------------------
+def ensure_user_columns():
+    """Add newer auth columns to databases created by older builds."""
+    inspector = inspect(db.engine)
+    existing = {column["name"] for column in inspector.get_columns("users")}
+    statements = {
+        "full_name": "ALTER TABLE users ADD COLUMN full_name VARCHAR(120)",
+        "phone": "ALTER TABLE users ADD COLUMN phone VARCHAR(30)",
+        "email_verified": "ALTER TABLE users ADD COLUMN email_verified BOOLEAN NOT NULL DEFAULT 0",
+        "auth_provider": "ALTER TABLE users ADD COLUMN auth_provider VARCHAR(20) NOT NULL DEFAULT 'password'",
+        "google_sub": "ALTER TABLE users ADD COLUMN google_sub VARCHAR(255)",
+    }
+    with db.engine.begin() as connection:
+        for name, statement in statements.items():
+            if name not in existing:
+                connection.execute(text(statement))
+
+
 def init_db():
     with app.app_context():
         db.create_all()
+        ensure_user_columns()
 
 
 # Serverless functions have no __main__ block, so initialise the hosted database

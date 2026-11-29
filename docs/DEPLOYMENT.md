@@ -23,7 +23,10 @@ Set these on the Vercel project for Production, Preview, and Development as need
 | `DATABASE_URL` | Yes | Postgres connection string |
 | `CORS_ORIGINS` | Yes in production | Comma-separated browser origins, e.g. `https://gapfinder-ai-alpha.vercel.app` |
 | `GEMINI_MODEL` | No | Model override; defaults to `gemini-3.5-flash-lite` |
+| `GOOGLE_CLIENT_ID` | For Google sign-in | OAuth client ID used to verify Google ID tokens on the API |
+| `ALLOW_DEV_OTP` | Local only | When `true`, include `devOtp` in registration responses; never enable in production |
 | `VITE_API_URL` | No | Public backend URL for the frontend build; leave empty when using Vercel's `/api` routing |
+| `VITE_GOOGLE_CLIENT_ID` | For Google sign-in | Public OAuth client ID for the Identity Services button; must match `GOOGLE_CLIENT_ID` |
 
 Keep `SECRET_KEY` stable across deployments: rotating it signs out every existing session. Local `.env` files are ignored by Git and should never contain production values.
 
@@ -43,7 +46,8 @@ With `DATABASE_URL` set, the API persists accounts and materials in Postgres and
 - Session cookies are `HttpOnly`, `SameSite=Lax`, and `Secure` on Vercel.
 - The `/api/rag-info` endpoint describes the deployed retrieval/generation architecture.
 - Demo mode is browser-local; its state is not sent to the server and is reset independently of deployed data.
-- Vite splits React, charting, and Markdown into separate chunks via `manualChunks` in `vite.config.js` to keep the initial bundle small.
+- Vite splits React, charting, and Markdown into separate chunks via `manualChunks` in `vite.config.js`; a non-blocking size advisory may still appear for the main chunk.
+- OTP email delivery is not bundled. Wire an email provider for production verification; the demo and `ALLOW_DEV_OTP` path only display the code on screen.
 
 ## Local development
 

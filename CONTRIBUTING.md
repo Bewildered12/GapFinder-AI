@@ -28,7 +28,7 @@ cp .env.example .env   # Windows: copy .env.example .env
 python api/app.py
 ```
 
-Set `GEMINI_API_KEY` in `.env`. AI generation needs the key; local TF-IDF retrieval does not. On Windows you can also run `.\scripts\start.ps1` or double-click `scripts\start.bat` to start both servers together.
+Set `GEMINI_API_KEY` in `.env`. AI generation needs the key; local TF-IDF retrieval does not. OTP verification is paused in the UI, but the endpoints can still be tested by setting `ALLOW_DEV_OTP=true` locally. For Google sign-in, set `GOOGLE_CLIENT_ID` on the API and `VITE_GOOGLE_CLIENT_ID` for the frontend build with the same OAuth client ID; see [Google sign-in](docs/GOOGLE_SIGNIN.md). On Windows you can also run `.\scripts\start.ps1` or double-click `scripts\start.bat` to start both servers together.
 
 ## UI conventions
 
