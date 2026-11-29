@@ -195,14 +195,21 @@ export default function SettingsPage() {
 
         <div className="space-y-5">
           <Card className="p-6">
-            <SectionHeader title="Demo workspace" description="Explore the app with sample data" />
+            <SectionHeader
+              title={demo ? 'Demo workspace' : 'Live workspace'}
+              description={demo ? 'Explore the app with sample data' : 'Your work is saved to your account'}
+            />
             <div className="rounded-xl border border-indigo-200 bg-gradient-to-br from-indigo-50 to-white p-4">
-              <div className="flex items-center gap-2 text-xs font-bold text-indigo-800"><Sparkles className="h-4 w-4" /> Sample dataset loaded</div>
+              <div className="flex items-center gap-2 text-xs font-bold text-indigo-800"><Sparkles className="h-4 w-4" /> {demo ? 'Sample dataset loaded' : 'Account active'}</div>
               <p className="mt-1.5 text-[11px] leading-relaxed text-indigo-800/80">
-                5 sources, 42 syllabus topics, 11 assessed topics, 4 diagnostic attempts and a 5-day revision plan.
+                {demo
+                  ? '5 sources, 42 syllabus topics, 11 assessed topics, 4 diagnostic attempts and a 5-day revision plan.'
+                  : `Signed in as ${user?.email || user?.username || 'your account'}. Your uploads, quizzes, and plans are stored with this account.`}
               </p>
             </div>
-            <button onClick={reset} className="gf-btn-secondary mt-4 w-full !py-2.5 text-xs"><RefreshCw className="h-3.5 w-3.5" /> Reset demo data</button>
+            {demo && (
+              <button onClick={reset} className="gf-btn-secondary mt-4 w-full !py-2.5 text-xs"><RefreshCw className="h-3.5 w-3.5" /> Reset demo data</button>
+            )}
             <button onClick={signOut} className="gf-btn-danger mt-2 w-full !py-2.5 text-xs"><LogOut className="h-3.5 w-3.5" /> {demo ? 'Exit demo workspace' : 'Sign out'}</button>
           </Card>
 

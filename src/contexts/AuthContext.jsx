@@ -88,6 +88,8 @@ export function AuthProvider({ children }) {
   };
 
   const resetDemo = () => {
+    // This action belongs to the demo workspace only; never switch a live account.
+    if (!isDemoMode()) return;
     resetDemoState();
     setDemoMode(true);
     setDemo(true);
