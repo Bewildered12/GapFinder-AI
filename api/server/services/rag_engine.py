@@ -91,8 +91,10 @@ def _load_local_store(user_id: int) -> list[dict]:
 
 def _save_local_store(user_id: int, items: list[dict]):
     path = _local_store_path(user_id)
-    with open(path, "w", encoding="utf-8") as f:
+    tmp_path = f"{path}.{os.getpid()}.{threading.get_ident()}.tmp"
+    with open(tmp_path, "w", encoding="utf-8") as f:
         json.dump(items, f, ensure_ascii=False)
+    os.replace(tmp_path, path)
 
 
 def _get_genai_client():
