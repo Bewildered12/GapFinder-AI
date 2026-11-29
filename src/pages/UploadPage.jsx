@@ -160,24 +160,23 @@ export default function UploadPage() {
     const failures = [];
 
     try {
-      const results = await Promise.allSettled(files.map((file) => uploadMaterial(file, type)));
-      results.forEach((result, index) => {
+      for (let index = 0; index < files.length; index += 1) {
         const file = files[index];
-        if (result.status !== 'fulfilled') {
-          const err = result.reason;
+        try {
+          const res = await uploadMaterial(file, type);
+          successCount += 1;
+          const material = res.data.material;
+          const analysis = res.data.analysis
+            || (material?.status === 'indexed' ? toAnalysisResult(material) : null);
+          if (analysis) {
+            immediateResults.push({ ...analysis, materialId: material?.id });
+          } else if (material?.id) {
+            pendingIds.push(material.id);
+          }
+        } catch (err) {
           failures.push(`${file.name}: ${err?.response?.data?.error || err?.message || 'Upload failed.'}`);
-          return;
         }
-        successCount += 1;
-        const material = result.value.data.material;
-        const analysis = result.value.data.analysis
-          || (material?.status === 'indexed' ? toAnalysisResult(material) : null);
-        if (analysis) {
-          immediateResults.push({ ...analysis, materialId: material?.id });
-        } else if (material?.id) {
-          pendingIds.push(material.id);
-        }
-      });
+      }
 
       if (immediateResults.length > 0) {
         setAnalysisResults((prev) => [...immediateResults, ...prev]);
