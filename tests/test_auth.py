@@ -3,6 +3,7 @@
 import importlib
 import os
 import sys
+from datetime import timedelta
 
 import pytest
 
@@ -29,6 +30,68 @@ def profile(username="alex_morgan", email="alex@example.edu", phone="+91 98765 4
         "password": "study-gaps-2026",
         "confirmPassword": "study-gaps-2026",
     }
+
+
+def seed_study_data(client, upload_folder, username="alex_morgan", other_username="other_student"):
+    """Create user-owned records and one upload for deletion tests."""
+    with client.application.app_context():
+        from server.models import (
+            db,
+            User,
+            Material,
+            MaterialAnalysis,
+            TopicMap,
+            QuizAttempt,
+            QuizQuestion,
+            TopicScore,
+            RevisionPlan,
+        )
+
+        user = User.query.filter_by(username=username).one()
+        other_user = User.query.filter_by(username=other_username).one()
+
+        material = Material(
+            user_id=user.id,
+            filename="notes.txt",
+            material_type="notes",
+            content_text="Private study notes",
+            chunk_count=2,
+        )
+        other_material = Material(
+            user_id=other_user.id,
+            filename="other.txt",
+            material_type="notes",
+            content_text="Another student's notes",
+            chunk_count=1,
+        )
+        db.session.add_all([material, other_material])
+        db.session.flush()
+
+        db.session.add_all([
+            MaterialAnalysis(material_id=material.id, file_size=18, chunks_created=2),
+            MaterialAnalysis(material_id=other_material.id, file_size=21, chunks_created=1),
+            TopicMap(user_id=user.id, topic_name="Signals", source_material_id=material.id),
+            QuizAttempt(user_id=user.id, total_questions=1),
+        ])
+        db.session.flush()
+
+        attempt = QuizAttempt.query.filter_by(user_id=user.id).one()
+        db.session.add_all([
+            QuizQuestion(
+                attempt_id=attempt.id,
+                topic="Signals",
+                question_text="What is a signal?",
+                options_json="[]",
+                correct_answer="A",
+            ),
+            TopicScore(user_id=user.id, topic="Signals", attempt_id=attempt.id),
+            RevisionPlan(user_id=user.id, plan_json="{}"),
+        ])
+        db.session.commit()
+
+        upload_path = upload_folder / f"{user.id}_notes.txt"
+        upload_path.write_text("private upload", encoding="utf-8")
+        return {"user_id": user.id, "other_material_id": other_material.id, "upload_path": upload_path}
 
 
 def test_direct_registration_signs_in_with_full_profile(auth_client):
@@ -145,16 +208,13 @@ def test_profile_phone_update_validates_and_checks_duplicates(auth_client):
     assert cleared.get_json()["user"]["phone"] == ""
 
 
-def test_delete_account_removes_owned_data_and_session(auth_client, monkeypatch, tmp_path):
+def test_delete_account_is_soft_and_restored_by_login(auth_client, tmp_path):
     assert auth_client.delete("/api/auth/me").status_code == 401
 
     app_module = sys.modules["app"]
-    cleared_rag_users = []
-    monkeypatch.setattr(
-        app_module.rag_engine,
-        "clear_user_data",
-        lambda user_id: cleared_rag_users.append(user_id),
-    )
+    upload_folder = tmp_path / "uploads"
+    upload_folder.mkdir()
+    app_module.app.config["UPLOAD_FOLDER"] = str(upload_folder)
 
     first = profile()
     assert auth_client.post("/api/auth/register", json=first).status_code == 201
@@ -165,9 +225,84 @@ def test_delete_account_removes_owned_data_and_session(auth_client, monkeypatch,
         "password": first["password"],
     }).status_code == 200
 
+    seeded = seed_study_data(auth_client, upload_folder)
+    response = auth_client.delete("/api/auth/me")
+    assert response.status_code == 200
+    payload = response.get_json()
+    assert payload["message"] == "Account scheduled for deletion"
+    assert payload["deletedAt"] and payload["restoreUntil"]
+    assert auth_client.get("/api/auth/me").status_code == 401
+    assert seeded["upload_path"].exists()
+
+    # A different active session for the same account is also blocked.
+    with auth_client.session_transaction() as flask_session:
+        flask_session["user_id"] = seeded["user_id"]
+    assert auth_client.get("/api/auth/me").status_code == 401
+
+    with auth_client.application.app_context():
+        from server.models import db, User, Material, QuizAttempt
+
+        user = db.session.get(User, seeded["user_id"])
+        assert user is not None
+        assert user.deleted_at is not None
+        assert Material.query.filter_by(user_id=user.id).count() == 1
+        assert QuizAttempt.query.filter_by(user_id=user.id).count() == 1
+
+    restored = auth_client.post("/api/auth/login", json={
+        "username": first["username"],
+        "password": first["password"],
+    })
+    assert restored.status_code == 200
+    assert restored.get_json()["user"]["username"] == first["username"]
+    assert auth_client.get("/api/auth/me").status_code == 200
+
+    with auth_client.application.app_context():
+        from server.models import db, User
+
+        assert db.session.get(User, seeded["user_id"]).deleted_at is None
+
+
+def test_expired_deleted_account_is_purged_on_next_request(auth_client, monkeypatch, tmp_path):
+    app_module = sys.modules["app"]
+    cleared_rag_users = []
+    monkeypatch.setattr(
+        app_module.rag_engine,
+        "clear_user_data",
+        lambda user_id: cleared_rag_users.append(user_id),
+    )
+
     upload_folder = tmp_path / "uploads"
     upload_folder.mkdir()
     app_module.app.config["UPLOAD_FOLDER"] = str(upload_folder)
+
+    first = profile()
+    assert auth_client.post("/api/auth/register", json=first).status_code == 201
+    assert auth_client.post("/api/auth/register", json=profile(
+        username="other_student",
+        email="other@example.edu",
+        phone="+91 90000 22222",
+    )).status_code == 201
+    assert auth_client.post("/api/auth/login", json={
+        "username": first["username"],
+        "password": first["password"],
+    }).status_code == 200
+
+    seeded = seed_study_data(auth_client, upload_folder)
+
+    with auth_client.application.app_context():
+        from server.models import db, User
+
+        user = db.session.get(User, seeded["user_id"])
+        user.deleted_at = app_module.utc_now() - timedelta(days=8)
+        db.session.commit()
+
+    assert auth_client.get("/api/health").status_code == 200
+    assert cleared_rag_users == [seeded["user_id"]]
+    assert not seeded["upload_path"].exists()
+    assert auth_client.post("/api/auth/login", json={
+        "username": first["username"],
+        "password": first["password"],
+    }).status_code == 401
 
     with auth_client.application.app_context():
         from server.models import (
@@ -182,69 +317,14 @@ def test_delete_account_removes_owned_data_and_session(auth_client, monkeypatch,
             RevisionPlan,
         )
 
-        user = User.query.filter_by(username=first["username"]).one()
-        other_user = User.query.filter_by(username=other["username"]).one()
-        user_id = user.id
-
-        material = Material(
-            user_id=user_id,
-            filename="notes.txt",
-            material_type="notes",
-            content_text="Private study notes",
-            chunk_count=2,
-        )
-        other_material = Material(
-            user_id=other_user.id,
-            filename="other.txt",
-            material_type="notes",
-            content_text="Another student's notes",
-            chunk_count=1,
-        )
-        db.session.add_all([material, other_material])
-        db.session.flush()
-
-        analysis = MaterialAnalysis(material_id=material.id, file_size=18, chunks_created=2)
-        other_analysis = MaterialAnalysis(material_id=other_material.id, file_size=21, chunks_created=1)
-        topic = TopicMap(user_id=user_id, topic_name="Signals", source_material_id=material.id)
-        attempt = QuizAttempt(user_id=user_id, total_questions=1)
-        db.session.add_all([analysis, other_analysis, topic, attempt])
-        db.session.flush()
-
-        question = QuizQuestion(
-            attempt_id=attempt.id,
-            topic="Signals",
-            question_text="What is a signal?",
-            options_json="[]",
-            correct_answer="A",
-        )
-        score = TopicScore(user_id=user_id, topic="Signals", attempt_id=attempt.id)
-        plan = RevisionPlan(user_id=user_id, plan_json="{}")
-        db.session.add_all([question, score, plan])
-        db.session.commit()
-        other_material_id = other_material.id
-
-    upload_path = upload_folder / f"{user_id}_notes.txt"
-    upload_path.write_text("private upload", encoding="utf-8")
-
-    response = auth_client.delete("/api/auth/me")
-    assert response.status_code == 200
-    assert response.get_json()["message"] == "Account deleted"
-    assert auth_client.get("/api/auth/me").status_code == 401
-    assert cleared_rag_users == [user_id]
-    assert not upload_path.exists()
-
-    with auth_client.application.app_context():
-        from server.models import db, User, Material, MaterialAnalysis, TopicMap, QuizAttempt, QuizQuestion, TopicScore, RevisionPlan
-
-        assert db.session.get(User, user_id) is None
-        assert db.session.get(Material, other_material_id) is not None
-        assert Material.query.filter_by(user_id=user_id).count() == 0
+        assert db.session.get(User, seeded["user_id"]) is None
+        assert db.session.get(Material, seeded["other_material_id"]) is not None
         assert MaterialAnalysis.query.count() == 1
-        assert TopicMap.query.filter_by(user_id=user_id).count() == 0
-        assert QuizAttempt.query.filter_by(user_id=user_id).count() == 0
+        assert TopicMap.query.filter_by(user_id=seeded["user_id"]).count() == 0
+        assert QuizAttempt.query.filter_by(user_id=seeded["user_id"]).count() == 0
         assert QuizQuestion.query.count() == 0
-        assert TopicScore.query.filter_by(user_id=user_id).count() == 0
-        assert RevisionPlan.query.filter_by(user_id=user_id).count() == 0
+        assert TopicScore.query.filter_by(user_id=seeded["user_id"]).count() == 0
+        assert RevisionPlan.query.filter_by(user_id=seeded["user_id"]).count() == 0
 
 
 def test_postgres_migration_uses_boolean_default(monkeypatch, tmp_path):
@@ -255,5 +335,6 @@ def test_postgres_migration_uses_boolean_default(monkeypatch, tmp_path):
         module = importlib.import_module("app")
         statements = dict(module.user_column_statements("postgresql"))
         assert statements["email_verified"].endswith("BOOLEAN NOT NULL DEFAULT FALSE")
+        assert statements["deleted_at"] == "ALTER TABLE users ADD COLUMN deleted_at TIMESTAMP"
     finally:
         sys.modules.pop("app", None)

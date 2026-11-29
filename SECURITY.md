@@ -21,7 +21,7 @@ The maintainers aim to acknowledge reports within 72 business hours and will kee
 
 ## Sensitive study material
 
-GapFinder AI is intended for educational study material. Do not upload documents containing personal, health-related, or otherwise sensitive information. Uploaded files and local databases are runtime data and are excluded from version control. **Settings → Delete account** removes the account record, uploaded files, extracted text, analyses, topic maps, quiz history, progress, revision plans, and the local retrieval cache from the running app.
+GapFinder AI is intended for educational study material. Do not upload documents containing personal, health-related, or otherwise sensitive information. Uploaded files and local databases are runtime data and are excluded from version control. **Settings → Delete account** deactivates the account immediately and starts a 7-day grace period. Signing in again during that window restores access and keeps all study data; after the window, the next API request permanently removes the account record, uploaded files, extracted text, analyses, topic maps, quiz history, progress, revision plans, and the local retrieval cache from the running app.
 
 ## Demo workspace data
 

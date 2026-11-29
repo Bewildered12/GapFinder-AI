@@ -110,9 +110,12 @@ def login_required(f):
 
 def current_user():
     user_id = session.get("user_id")
-    if user_id:
-        return db.session.get(User, user_id)
-    return None
+    if not user_id:
+        return None
+    user = db.session.get(User, user_id)
+    if not user or user.deleted_at:
+        return None
+    return user
 
 
 # ---------------------------------------------------------------------------
@@ -121,6 +124,7 @@ def current_user():
 USERNAME_PATTERN = re.compile(r"^[A-Za-z0-9_.-]{3,30}$")
 EMAIL_PATTERN = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 PHONE_PATTERN = re.compile(r"^\+?[0-9][0-9\s()-]{6,20}$")
+DELETION_GRACE_DAYS = 7
 OTP_TTL_SECONDS = 600
 MAX_OTP_ATTEMPTS = 5
 DEV_OTP_VISIBLE = os.environ.get("ALLOW_DEV_OTP", "false").lower() == "true"
@@ -183,6 +187,59 @@ def delete_user_records(user_id):
     if material_ids:
         MaterialAnalysis.query.filter(MaterialAnalysis.material_id.in_(material_ids)).delete(synchronize_session="fetch")
     Material.query.filter_by(user_id=user_id).delete(synchronize_session="fetch")
+
+
+def remove_user_files(user_id, paths):
+    """Best-effort cleanup of uploads and RAG cache after DB deletion."""
+    for path in paths:
+        try:
+            os.remove(path)
+        except OSError:
+            app.logger.exception("Could not remove upload %s", path)
+    rag_engine.clear_user_data(user_id)
+
+
+def purge_user(user):
+    """Permanently remove a user whose grace period has ended."""
+    user_id = user.id
+    paths = user_upload_paths(user_id)
+    delete_user_records(user_id)
+    db.session.delete(user)
+    db.session.commit()
+    remove_user_files(user_id, paths)
+
+
+def purge_expired_accounts():
+    """Purge accounts deleted more than the grace period ago."""
+    cutoff = utc_now() - timedelta(days=DELETION_GRACE_DAYS)
+    expired = User.query.filter(
+        User.deleted_at.isnot(None),
+        User.deleted_at <= cutoff,
+    ).all()
+    for user in expired:
+        purge_user(user)
+    return len(expired)
+
+
+def restore_pending_user(user):
+    """Undo a soft delete when the same user signs in during the grace period."""
+    if not user or not user.deleted_at:
+        return user
+    if user.deleted_at > utc_now() - timedelta(days=DELETION_GRACE_DAYS):
+        user.deleted_at = None
+        db.session.commit()
+        return user
+    return None
+
+
+@app.before_request
+def run_account_cleanup():
+    """Serverless-safe cleanup: expire old deletions whenever the API is used."""
+    try:
+        purge_expired_accounts()
+    except Exception:
+        db.session.rollback()
+        app.logger.exception("Account cleanup failed")
 
 
 @app.route("/api/auth/register", methods=["POST"])
@@ -383,6 +440,10 @@ def login():
     if not user or not check_password_hash(user.password_hash, password):
         return jsonify({"error": "Invalid username/email or password."}), 401
 
+    user = restore_pending_user(user)
+    if not user:
+        return jsonify({"error": "Invalid username/email or password."}), 401
+
     session.clear()
     session["user_id"] = user.id
     return jsonify({"message": "Logged in", "user": user.to_dict()})
@@ -417,6 +478,7 @@ def google_auth():
     user = User.query.filter_by(google_sub=subject).first()
     if not user:
         user = User.query.filter(func.lower(User.email) == email).first()
+    user = restore_pending_user(user)
 
     if user:
         user.google_sub = subject
@@ -460,19 +522,14 @@ def me():
     if not user:
         return jsonify({"user": None}), 401
     if request.method == "DELETE":
-        user_id = user.id
-        upload_paths = user_upload_paths(user_id)
-        delete_user_records(user_id)
-        db.session.delete(user)
+        user.deleted_at = utc_now()
         db.session.commit()
-        for path in upload_paths:
-            try:
-                os.remove(path)
-            except OSError:
-                app.logger.exception("Could not remove upload %s", path)
-        rag_engine.clear_user_data(user_id)
         session.clear()
-        return jsonify({"message": "Account deleted"})
+        return jsonify({
+            "message": "Account scheduled for deletion",
+            "deletedAt": user.deleted_at.isoformat(),
+            "restoreUntil": (user.deleted_at + timedelta(days=DELETION_GRACE_DAYS)).isoformat(),
+        })
     if request.method == "PATCH":
         data = request.get_json(silent=True) or {}
         phone = str(data.get("phone") or "").strip()
@@ -1070,6 +1127,7 @@ def user_column_statements(dialect_name):
             "ALTER TABLE users ADD COLUMN auth_provider VARCHAR(20) NOT NULL DEFAULT 'password'",
         ),
         ("google_sub", "ALTER TABLE users ADD COLUMN google_sub VARCHAR(255)"),
+        ("deleted_at", "ALTER TABLE users ADD COLUMN deleted_at TIMESTAMP"),
     ]
 
 

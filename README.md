@@ -34,7 +34,7 @@ Upload material -> Build topic map -> Diagnostic quiz -> Gap report -> Revision 
 
 - **Explore instantly:** open the [live demo](https://gapfinder-ai-alpha.vercel.app) and choose **Continue as demo student**. No account, backend, or API key is needed; the demo runs on seeded ECE sample data in your browser.
 - **Explore locally:** run `npm ci && npm run dev`, then choose **Continue as demo student** at `http://localhost:5173`.
-- **Use your own material:** run the Flask API, create an account with your name, username, mobile number, email, password, and confirmation, or use Google sign-in when OAuth is configured. Upload a syllabus and notes to generate grounded quizzes and explanations. You can delete your account and its study data in Settings. Do not upload sensitive or identifiable documents.
+- **Use your own material:** run the Flask API, create an account with your name, username, mobile number, email, password, and confirmation, or use Google sign-in when OAuth is configured. Upload a syllabus and notes to generate grounded quizzes and explanations. You can schedule account deletion in Settings and restore it by signing in within 7 days. Do not upload sensitive or identifiable documents.
 
 ## At a glance
 
@@ -56,11 +56,11 @@ Upload material -> Build topic map -> Diagnostic quiz -> Gap report -> Revision 
 - **Personalized revision plan** with day-by-day sessions, priority labels, and completion tracking.
 - **Explain Topic** chat that answers only from uploaded material and shows grounded sources or a clear "not found" state.
 - **Progress analytics** with interactive score trends, topic-level movement, and attempt history.
-- **Account system** with full profile sign-up, Google sign-in, saved materials, quizzes, and plans. Google accounts can add a mobile number later in Settings, and any account can be deleted there.
+- **Account system** with full profile sign-up, Google sign-in, saved materials, quizzes, and plans. Google accounts can add a mobile number later in Settings, and deletion has a 7-day grace period during which signing in restores the account.
 - **Demo workspace** with realistic ECE sample data for exploring every screen without setup.
 - **Polished UI shell** with a persistent grouped sidebar, mobile drawer, sticky top bar, notifications, help, profile menu, and `⌘K` / `Ctrl+K` command palette.
 - **Floating AI study assistant** available on every page, with cited answers and a link to the full chat view.
-- **Settings page** for profile context, adding or updating a mobile number, learning preferences, demo reset, sign-out, and permanent account deletion.
+- **Settings page** for profile context, adding or updating a mobile number, learning preferences, demo reset, sign-out, and account deletion with a 7-day restore window.
 
 ## Screenshots
 
@@ -153,7 +153,7 @@ npm run check   # backend tests + frontend build; requires Python
 
 ## Data privacy
 
-This repository contains source code and illustrative screenshots only. It contains no API keys, passwords, or personal data. Uploaded files, local databases, and the local retrieval cache are created at runtime and excluded from version control. **Settings → Delete account** permanently removes your account, uploads, extracted text, topic maps, quizzes, progress, revision plans, and local retrieval cache; in demo mode it clears the demo profile and saved demo changes from this browser. Demo mode stores only seeded sample data in browser `localStorage` (`gapfinder-demo-mode`, `gapfinder-demo-state-v1`, `gapfinder-demo-user-v1`, and `gapfinder-demo-registration-v1`); use **Settings → Reset demo data** to restore the original dataset. The app is intended for educational study material; do not upload sensitive or identifiable documents.
+This repository contains source code and illustrative screenshots only. It contains no API keys, passwords, or personal data. Uploaded files, local databases, and the local retrieval cache are created at runtime and excluded from version control. **Settings → Delete account** deactivates a live account immediately and schedules permanent removal after 7 days: uploads, extracted text, topic maps, quizzes, progress, revision plans, and local retrieval cache stay intact during the grace period, and signing in again restores access. After the deadline, the next API request purges the account and its data. In demo mode, deletion clears the demo profile and saved demo changes from this browser immediately. Demo mode stores only seeded sample data in browser `localStorage` (`gapfinder-demo-mode`, `gapfinder-demo-state-v1`, `gapfinder-demo-user-v1`, and `gapfinder-demo-registration-v1`); use **Settings → Reset demo data** to restore the original dataset. The app is intended for educational study material; do not upload sensitive or identifiable documents.
 
 See [SECURITY.md](SECURITY.md) to report a vulnerability privately.
 

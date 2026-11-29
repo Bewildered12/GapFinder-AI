@@ -66,7 +66,7 @@ export const googleSignIn = (idToken) => {
 
 export const logout = () => route(() => api.post('/auth/logout'), demoApi.logout);
 
-// Deletes the live account or clears the local demo persona and its saved changes.
+// Schedules live account deletion with a 7-day grace period; clears demo data immediately.
 export const deleteAccount = () => route(() => api.delete('/auth/me'), demoApi.deleteAccount);
 
 export const getMe = () => route(() => api.get('/auth/me'), demoApi.getMe);

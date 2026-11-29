@@ -45,6 +45,7 @@ class User(UserMixin, db.Model):
     auth_provider = db.Column(db.String(20), default="password", nullable=False)
     google_sub = db.Column(db.String(255), unique=True)
     created_at = db.Column(db.DateTime, default=lambda: datetime.now(timezone.utc))
+    deleted_at = db.Column(db.DateTime, nullable=True)
 
     materials = db.relationship("Material", backref="user", lazy=True, cascade="all, delete-orphan")
     quizzes = db.relationship("QuizAttempt", backref="user", lazy=True, cascade="all, delete-orphan")

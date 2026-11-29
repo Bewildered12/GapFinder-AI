@@ -209,14 +209,14 @@ export default function SettingsPage() {
           <Card className="p-6 !border-red-200">
             <SectionHeader
               title="Danger zone"
-              description={demo ? 'Clear this demo account and its saved changes' : 'Permanently remove this account'}
+              description={demo ? 'Clear this demo account and its saved changes' : 'Deactivate now; permanently deleted after 7 days'}
             />
             <div className="rounded-xl border border-red-200 bg-red-50/60 p-4">
-              <div className="flex items-center gap-2 text-xs font-bold text-red-800"><AlertTriangle className="h-4 w-4" /> This cannot be undone</div>
+              <div className="flex items-center gap-2 text-xs font-bold text-red-800"><AlertTriangle className="h-4 w-4" /> {demo ? 'This cannot be undone' : 'You have 7 days to change your mind'}</div>
               <p className="mt-1.5 text-[11px] leading-relaxed text-red-800/80">
                 {demo
                   ? 'Your demo profile, uploads, quizzes, progress, and local changes will be cleared from this browser.'
-                  : 'Your uploads, extracted text, topic maps, quizzes, progress, revision plans, and retrieval cache will be permanently removed.'}
+                  : 'Your account is deactivated immediately and your study data is kept for 7 days. Sign in again before then to restore everything; after that it is permanently removed.'}
               </p>
             </div>
             <button onClick={() => setDeleteOpen(true)} className="gf-btn-danger mt-4 w-full !py-2.5 text-xs"><Trash2 className="h-3.5 w-3.5" /> Delete account</button>
@@ -248,7 +248,7 @@ export default function SettingsPage() {
         open={deleteOpen}
         onClose={closeDelete}
         title="Delete account?"
-        description="This action is permanent and cannot be undone."
+        description={demo ? 'This clears the demo account and cannot be undone.' : 'You can restore your account by signing in again within 7 days.'}
         footer={(
           <>
             <button type="button" onClick={closeDelete} disabled={deleting} className="gf-btn-secondary !py-2 text-xs">Cancel</button>
@@ -266,7 +266,7 @@ export default function SettingsPage() {
         <p className="text-xs leading-relaxed text-muted">
           Type <span className="font-bold text-ink">DELETE</span> to confirm. {demo
             ? 'This clears your demo profile and all saved demo changes in this browser.'
-            : 'This permanently removes your account and all study data associated with it.'}
+            : 'Your account will be deactivated now and permanently deleted after 7 days. Sign in before then to keep your uploads, quizzes, progress, and plans.'}
         </p>
         <input
           className="gf-input mt-3"
