@@ -27,7 +27,7 @@ htmlcov/
 *.sqlite
 *.sqlite3
 uploads/
-chroma_data/
+rag_store/
 
 # Node and frontend build output
 node_modules/

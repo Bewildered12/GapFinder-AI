@@ -1,74 +1,53 @@
 """
 RAG Engine for GapFinder AI.
 
-Handles: PDF extraction, text chunking, embedding, vector storage (ChromaDB),
-and retrieval with citations.
+Handles PDF extraction, text chunking, retrieval, and grounded generation.
 
 RETRIEVAL vs GENERATION boundary:
-- RETRIEVAL: ChromaDB similarity search over student's uploaded chunks.
-  Returns raw source text + metadata (filename, page, section).
-- GENERATION: Gemini LLM receives ONLY retrieved chunks as context.
-  It is prompted to use ONLY provided context and cite sources.
-  No model memory / world knowledge is allowed in outputs.
+- RETRIEVAL: TF-IDF similarity search over chunks rebuilt from the student's
+  stored material (database rows in production, a local JSON cache in
+  development). Returns raw source text + metadata (filename, page, section).
+- GENERATION: Gemini receives ONLY those chunks as context, is told to use no
+  outside knowledge, and must cite sources.
 """
 
 import os
 import re
 import json
 import hashlib
-from typing import Optional
 
 import numpy as np
 from sklearn.feature_extraction.text import TfidfVectorizer
 from sklearn.metrics.pairwise import cosine_similarity
 
-try:
-    import chromadb
-except ImportError:
-    chromadb = None
-
-# PDF extraction
 import PyPDF2
 try:
     import pdfplumber
 except ImportError:
     pdfplumber = None
 
-# LLM
 import google.generativeai as genai
 
 # ---------------------------------------------------------------------------
 # Configuration
 # ---------------------------------------------------------------------------
-CHROMA_DIR = os.environ.get(
-    "CHROMA_DIR",
-    os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(__file__))), "chroma_data"),
+LOCAL_STORE_DIR = os.environ.get("RAG_STORE_DIR") or os.path.join(
+    os.path.dirname(os.path.dirname(os.path.dirname(__file__))), "rag_store"
 )
 CHUNK_SIZE = 800  # characters per chunk
 CHUNK_OVERLAP = 150
 GEMINI_MODEL = "gemini-3.5-flash-lite"
 
-# On hosted deployments (e.g. Vercel) the serverless filesystem is ephemeral,
-# so retrieval runs against the rows already stored in Postgres instead.
+# Serverless filesystems are ephemeral, so hosted deployments retrieve directly
+# from the rows already stored in Postgres instead of a local cache.
 USE_DB_STORE = bool(os.environ.get("DATABASE_URL"))
 
-_client = None
 _genai_configured = False
 
 
-def _get_chroma_client():
-    global _client
-    if chromadb is None or USE_DB_STORE:
-        return None
-    if _client is None:
-        os.makedirs(CHROMA_DIR, exist_ok=True)
-        _client = chromadb.PersistentClient(path=CHROMA_DIR)
-    return _client
-
-
 def _local_store_path(user_id: int) -> str:
-    os.makedirs(CHROMA_DIR, exist_ok=True)
-    return os.path.join(CHROMA_DIR, f"user_{user_id}_store.json")
+    os.makedirs(LOCAL_STORE_DIR, exist_ok=True)
+    return os.path.join(LOCAL_STORE_DIR, f"user_{user_id}_store.json")
 
 
 def _load_local_store(user_id: int) -> list[dict]:
@@ -96,10 +75,6 @@ def _ensure_genai():
             raise RuntimeError(
                 "GEMINI_API_KEY not set. Please set it in your .env file."
             )
-
-
-def _collection_name(user_id: int) -> str:
-    return f"user_{user_id}_materials"
 
 
 # ---------------------------------------------------------------------------
@@ -136,7 +111,6 @@ def extract_text_from_pdf(file_path: str) -> str:
 
 def chunk_text(text: str, filename: str, chunk_size: int = CHUNK_SIZE, overlap: int = CHUNK_OVERLAP):
     """Split text into overlapping chunks with metadata."""
-    # Try to detect sections/chapters
     section_pattern = re.compile(
         r"(?:^|\n)((?:Chapter|Unit|Module|Section|Topic|Part)\s*[\d.:]+[^\n]*)",
         re.IGNORECASE,
@@ -144,19 +118,15 @@ def chunk_text(text: str, filename: str, chunk_size: int = CHUNK_SIZE, overlap: 
 
     chunks = []
     current_section = "General"
-
-    # Split into paragraphs first
     paragraphs = re.split(r"\n\s*\n", text)
     current_chunk = ""
     current_page = "1"
 
     for para in paragraphs:
-        # Track page numbers
         page_match = re.search(r"\[Page (\d+)\]", para)
         if page_match:
             current_page = page_match.group(1)
 
-        # Track section headers
         section_match = section_pattern.search(para)
         if section_match:
             current_section = section_match.group(1).strip()
@@ -175,11 +145,9 @@ def chunk_text(text: str, filename: str, chunk_size: int = CHUNK_SIZE, overlap: 
                         "section": current_section,
                     },
                 })
-            # Start new chunk with overlap
             overlap_text = current_chunk[-overlap:] if len(current_chunk) > overlap else current_chunk
             current_chunk = overlap_text + "\n\n" + para
 
-    # Last chunk
     if current_chunk.strip():
         chunk_id = hashlib.md5(current_chunk.encode()).hexdigest()[:12]
         chunks.append({
@@ -196,40 +164,18 @@ def chunk_text(text: str, filename: str, chunk_size: int = CHUNK_SIZE, overlap: 
 
 
 # ---------------------------------------------------------------------------
-# Embedding & Storage
+# Storage & Retrieval
 # ---------------------------------------------------------------------------
 
 def store_chunks(user_id: int, chunks: list[dict], material_type: str = "notes"):
-    """Embed and store chunks in ChromaDB (or local vector store fallback) for a user."""
+    """Persist chunks for retrieval.
+
+    With DATABASE_URL the material rows are the source of truth and are chunked
+    on demand. Locally, chunks are cached as JSON under api/rag_store/.
+    """
     if USE_DB_STORE:
-        # Full material text is already persisted in the Material row. Retrieval
-        # chunks it on demand, so no separate vector files are needed.
         return len(chunks)
 
-    client = _get_chroma_client()
-    if client is not None:
-        collection = client.get_or_create_collection(
-            name=_collection_name(user_id),
-            metadata={"hnsw:space": "cosine"},
-        )
-
-        ids = []
-        documents = []
-        metadatas = []
-
-        for chunk in chunks:
-            ids.append(chunk["id"])
-            documents.append(chunk["text"])
-            meta = chunk["metadata"].copy()
-            meta["material_type"] = material_type
-            metadatas.append(meta)
-
-        if ids:
-            collection.upsert(ids=ids, documents=documents, metadatas=metadatas)
-
-        return len(ids)
-
-    # Local persistent JSON store fallback
     existing = {item["id"]: item for item in _load_local_store(user_id)}
     for chunk in chunks:
         meta = chunk["metadata"].copy()
@@ -267,7 +213,7 @@ def _tfidf_rank(items: list[dict], query: str, n_results: int) -> list[dict]:
 
 
 def _db_items(user_id: int, material_type: str = None) -> list[dict]:
-    """Rebuild searchable chunks from the material rows stored in Postgres."""
+    """Rebuild searchable chunks from the material rows stored in the database."""
     from server.models import Material
 
     rows = Material.query.filter_by(user_id=user_id).all()
@@ -293,59 +239,18 @@ def retrieve(user_id: int, query: str, n_results: int = 5, material_type: str = 
     Returns list of {text, metadata} dicts — no generation here.
     """
     if USE_DB_STORE:
-        return _tfidf_rank(_db_items(user_id, material_type), query, n_results)
-
-    client = _get_chroma_client()
-    if client is not None:
-        try:
-            collection = client.get_collection(name=_collection_name(user_id))
-        except Exception:
-            return []
-
-        where_filter = None
+        items = _db_items(user_id, material_type)
+    else:
+        items = _load_local_store(user_id)
         if material_type:
-            where_filter = {"material_type": material_type}
-
-        results = collection.query(
-            query_texts=[query],
-            n_results=n_results,
-            where=where_filter,
-            include=["documents", "metadatas", "distances"],
-        )
-
-        retrieved = []
-        if results and results["documents"]:
-            for doc, meta, dist in zip(
-                results["documents"][0],
-                results["metadatas"][0],
-                results["distances"][0],
-            ):
-                retrieved.append({
-                    "text": doc,
-                    "metadata": meta,
-                    "relevance_score": round(1 - dist, 3),
-                })
-
-        return retrieved
-
-    # Local TF-IDF cosine similarity fallback
-    items = _load_local_store(user_id)
-    if material_type:
-        items = [it for it in items if it.get("metadata", {}).get("material_type") == material_type]
+            items = [it for it in items if it.get("metadata", {}).get("material_type") == material_type]
     return _tfidf_rank(items, query, n_results)
 
 
 def clear_user_data(user_id: int):
-    """Delete all stored chunks for a user."""
+    """Delete all cached chunks for a user."""
     if USE_DB_STORE:
         return
-
-    client = _get_chroma_client()
-    if client is not None:
-        try:
-            client.delete_collection(name=_collection_name(user_id))
-        except Exception:
-            pass
     path = _local_store_path(user_id)
     if os.path.exists(path):
         os.remove(path)
@@ -366,7 +271,6 @@ def generate_with_context(
     """
     _ensure_genai()
 
-    # Build context block with citations
     context_parts = []
     for i, chunk in enumerate(retrieved_chunks, 1):
         meta = chunk["metadata"]
@@ -412,12 +316,10 @@ SYLLABUS:
     response = model.generate_content(prompt)
     text = response.text.strip()
 
-    # Clean up markdown fences if present
     if text.startswith("```"):
         text = re.sub(r"^```(?:json)?\s*", "", text)
         text = re.sub(r"\s*```$", "", text)
 
-    import json
     try:
         return json.loads(text)
     except json.JSONDecodeError:
@@ -429,7 +331,5 @@ def count_exam_frequency(user_id: int, topics: list[str]) -> dict[str, int]:
     freq = {}
     for topic in topics:
         results = retrieve(user_id, topic, n_results=10, material_type="past_paper")
-        # Count results with reasonable relevance
-        count = sum(1 for r in results if r["relevance_score"] > 0.3)
-        freq[topic] = count
+        freq[topic] = sum(1 for r in results if r["relevance_score"] > 0.3)
     return freq

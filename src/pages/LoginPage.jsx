@@ -86,7 +86,7 @@ export default function LoginPage() {
           ))}
         </div>
 
-        <p className="relative text-indigo-300 text-sm">Built with RAG · Gemini · ChromaDB</p>
+        <p className="relative text-indigo-300 text-sm">Built with RAG · Gemini · Postgres</p>
       </div>
 
       {/* Right Panel — Form */}

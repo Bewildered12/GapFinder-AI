@@ -18,7 +18,7 @@ def generate_quiz(user_id: int, topics: list[str], num_questions: int = 10) -> l
     Generate a diagnostic quiz grounded in the student's uploaded material.
 
     Flow:
-    1. RETRIEVAL: For each topic, retrieve relevant chunks from ChromaDB.
+    1. RETRIEVAL: For each topic, retrieve relevant chunks from the source store.
     2. GENERATION: Use Gemini to create MCQ questions from ONLY the retrieved content.
     3. Each question includes citation to source material.
     """

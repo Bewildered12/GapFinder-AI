@@ -156,9 +156,9 @@ export default function DashboardPage() {
             </h3>
             <div className="mt-2 space-y-2 text-sm text-indigo-800/90">
               <p>
-                <strong>Retrieval:</strong> Your uploaded PDFs are chunked and embedded into a vector
-                database (ChromaDB). When generating quiz questions or explanations, the system first{' '}
-                <em>retrieves</em> the most relevant chunks from your material.
+                <strong>Retrieval:</strong> Your uploaded material is split into overlapping chunks and
+                indexed with TF-IDF over the stored source text. When generating quiz questions or
+                explanations, the system first <em>retrieves</em> the most relevant chunks.
               </p>
               <p>
                 <strong>Generation:</strong> The AI (Gemini) receives <em>only</em> the retrieved chunks
@@ -166,9 +166,8 @@ export default function DashboardPage() {
                 includes a citation back to your source material.
               </p>
               <p>
-                <strong>Separation:</strong> The LLM never accesses the vector store directly. Retrieved
-                text is passed as context in the prompt — so the AI doesn't hallucinate from its training
-                data.
+                <strong>Separation:</strong> The LLM never queries the database directly. Retrieved text
+                is passed as context in the prompt — so the AI doesn't hallucinate from its training data.
               </p>
             </div>
           </div>

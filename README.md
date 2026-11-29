@@ -3,6 +3,7 @@
 ![Python](https://img.shields.io/badge/Python-3.10%2B-3776AB?logo=python&logoColor=white)
 ![React](https://img.shields.io/badge/React-19-61DAFB?logo=react&logoColor=black)
 ![Stack](https://img.shields.io/badge/stack-Flask%20%2B%20Vite-blue)
+![CI](https://github.com/Bewildered12/GapFinder-AI/actions/workflows/ci.yml/badge.svg)
 ![License](https://img.shields.io/badge/license-MIT-green)
 
 An AI-powered diagnostic study tool that finds what a student does not know and turns those gaps into a personalized revision plan.
@@ -53,16 +54,14 @@ Screenshots below show the application with illustrative sample data.
 flowchart LR
     A[Uploaded syllabus, notes, past papers] --> B[Extract text with page metadata]
     B --> C[Chunk text with overlap]
-    C --> D[(ChromaDB vector store)]
-    C --> E[(Local TF-IDF fallback)]
-    D --> F[Similarity search]
-    E --> F
-    F --> G[Top-k relevant chunks]
-    G --> H[Gemini with strict context-only prompt]
-    H --> I[Quiz questions, explanations, revision plans, answers with citations]
+    C --> D[(Stored material text)]
+    D --> E[TF-IDF similarity search]
+    E --> F[Top-k relevant chunks]
+    F --> G[Gemini with strict context-only prompt]
+    G --> H[Quiz questions, explanations, revision plans, answers with citations]
 ```
 
-Retrieval and generation are deliberately separated: the model never queries the vector store itself. Retrieved chunks are passed into the prompt as text, and the prompt forbids using outside knowledge.
+Retrieval and generation are deliberately separated: the model never queries the database itself. Retrieved chunks are passed into the prompt as text, and the prompt forbids using outside knowledge.
 
 ## Technology stack
 
@@ -70,10 +69,10 @@ Retrieval and generation are deliberately separated: the model never queries the
 | --- | --- |
 | Frontend | React 19, Vite, Tailwind CSS 4, React Router, Axios, Recharts, React Markdown |
 | Backend | Python, Flask, Flask-CORS, Flask-SQLAlchemy |
-| Databases | SQLite for application data, ChromaDB for vectors (with a TF-IDF fallback) |
+| Databases | Postgres in production, SQLite for local development; TF-IDF retrieval over stored material text |
 | AI | Google Gemini 3.5 Flash Lite via `google-generativeai` |
 | Document parsing | pdfplumber and PyPDF2 |
-| Server | Flask development server; Gunicorn for production |
+| Hosting | Vercel Services — Vite frontend at the root, Flask API in `api/` |
 
 ## Getting started
 
@@ -142,7 +141,7 @@ Deploy with `npx vercel --prod`, or connect the GitHub repository in the Vercel 
 
 | Variable | Required | Purpose |
 | --- | --- | --- |
-| `GEMINI_API_KEY` | For AI features | Google Gemini API key. The local TF-IDF fallback handles retrieval without it, but generation needs it. |
+| `GEMINI_API_KEY` | For AI features | Google Gemini API key. TF-IDF retrieval works without it, but generation needs it. |
 | `SECRET_KEY` | In production | Flask session signing key. Generate with `python -c "import secrets; print(secrets.token_hex(32))"`. |
 | `DATABASE_URL` | In production | Postgres connection URL. When set, accounts and materials are stored there instead of local SQLite. |
 | `CORS_ORIGINS` | No | Comma-separated allowed origins for credentialed requests. Defaults to the local Vite dev server. |
@@ -187,48 +186,44 @@ All endpoints are prefixed with `/api`. Session authentication is required excep
 
 ```
 .
-|-- api/                    # Flask backend (Vercel service)
-|   |-- app.py              # Entrypoint and API routes
-|   |-- requirements.txt    # Python dependencies
-|   `-- server/
-|       |-- __init__.py
-|       |-- models.py       # SQLAlchemy models
-|       `-- services/
-|           |-- __init__.py
-|           |-- rag_engine.py   # Extraction, chunking, retrieval, generation
-|           |-- quiz_engine.py  # Quiz generation and answer evaluation
-|           `-- gap_analyzer.py # Gap scoring, planning, progress aggregation
-|-- package.json            # Web app dependencies and scripts
-|-- package-lock.json
-|-- vite.config.js          # Dev server and /api proxy
-|-- index.html              # Web app HTML entry
-|-- .env.example            # Configuration template
-|-- .gitignore
-|-- LICENSE
-|-- README.md
-|-- src/
-|   |-- main.jsx
-|   |-- App.jsx             # Routes and protected routes
-|   |-- index.css           # Tailwind styles
-|   |-- api.js              # Axios API client
-|   |-- contexts/
-|   |   `-- AuthContext.jsx
-|   |-- components/
-|   |   `-- Layout.jsx
-|   `-- pages/              # Dashboard, upload, topic map, quiz, reports, chat, progress
-|-- docs/
-|   `-- screenshots/
-|       |-- login.png
-|       |-- dashboard.png
-|       `-- progress.png
-`-- scripts/
-    |-- start.ps1
-    `-- start.bat
+├── .github/workflows/ci.yml   # Frontend build and Python syntax checks
+├── api/                       # Flask backend (Vercel service)
+│   ├── app.py                 # Entrypoint and API routes
+│   ├── requirements.txt       # Python dependencies
+│   └── server/
+│       ├── __init__.py
+│       ├── models.py          # SQLAlchemy models
+│       └── services/
+│           ├── __init__.py
+│           ├── rag_engine.py    # Extraction, chunking, retrieval, generation
+│           ├── quiz_engine.py   # Quiz generation and answer evaluation
+│           └── gap_analyzer.py  # Gap scoring, planning, progress aggregation
+├── docs/screenshots/          # README screenshots
+├── scripts/                   # Local development launchers
+├── src/
+│   ├── main.jsx
+│   ├── App.jsx                # Routes and protected routes
+│   ├── index.css              # Tailwind styles
+│   ├── api.js                 # Axios API client
+│   ├── components/
+│   │   └── Layout.jsx
+│   ├── contexts/
+│   │   └── AuthContext.jsx
+│   └── pages/                 # Dashboard, upload, topic map, quiz, reports, chat, progress
+├── .env.example               # Configuration template
+├── .gitignore
+├── LICENSE
+├── README.md
+├── index.html                 # Web app HTML entry
+├── package.json               # Web app dependencies and scripts
+├── package-lock.json
+├── vercel.json                # Vercel Services routing
+└── vite.config.js             # Dev server and /api proxy
 ```
 
 ## Data privacy
 
-This repository contains source code and illustrative screenshots only. It contains no API keys, passwords, patient records, or personal data. The application is intended for educational study material; do not upload patient-identifiable or otherwise sensitive documents. Uploaded files, the SQLite database, and the vector store are created locally at runtime and are excluded from version control.
+This repository contains source code and illustrative screenshots only. It contains no API keys, passwords, or personal data. The application is intended for educational study material; do not upload sensitive or identifiable documents. Uploaded files, local databases, and the local retrieval cache are created at runtime and excluded from version control.
 
 ## Contributing
 

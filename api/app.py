@@ -673,8 +673,8 @@ def rag_info():
     return jsonify({
         "rag_architecture": {
             "retrieval": {
-                "description": "Student materials (PDFs, text) are chunked and embedded using sentence-transformers, then stored in ChromaDB vector database.",
-                "components": ["PDF text extraction (pdfplumber/PyPDF2)", "Text chunking with overlap", "Embedding (all-MiniLM-L6-v2)", "ChromaDB vector store"],
+                "description": "Student materials (PDFs, TXT, MD) are extracted, split into overlapping chunks, and ranked with TF-IDF against the stored source text.",
+                "components": ["PDF text extraction (pdfplumber/PyPDF2)", "Text chunking with overlap", "TF-IDF similarity search", "Postgres material rows in production / local JSON cache in development"],
                 "when_used": "Every time a question is generated, an answer is evaluated, or a topic is explained.",
             },
             "generation": {
@@ -683,8 +683,8 @@ def rag_info():
                 "when_used": "Quiz generation, answer evaluation, topic explanation, revision plan creation.",
             },
             "separation": {
-                "description": "Retrieval and generation are kept strictly separate. The LLM never accesses the vector store directly — retrieved chunks are passed as text context.",
-                "flow": "Query → ChromaDB similarity search → Top-K chunks → Gemini (with chunks as context) → Response with citations",
+                "description": "Retrieval and generation are kept strictly separate. The LLM never queries the database directly — retrieved chunks are passed as text context.",
+                "flow": "Query → TF-IDF similarity search over stored material → Top-K chunks → Gemini (with chunks as context) → Response with citations",
             },
         }
     })
