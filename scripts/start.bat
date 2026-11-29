@@ -1,0 +1,3 @@
+@echo off
+echo Starting GapFinder AI (Backend + Frontend)...
+powershell -ExecutionPolicy Bypass -File "%~dp0start.ps1"

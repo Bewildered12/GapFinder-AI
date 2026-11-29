@@ -1,0 +1,666 @@
+"""
+GapFinder AI — Flask Backend
+
+All API routes for: auth, material upload, topic mapping, quiz,
+gap analysis, revision plan, explain-topic, and progress.
+"""
+
+import os
+import json
+import secrets
+from datetime import datetime, timezone
+from functools import wraps
+
+from flask import Flask, request, jsonify, session
+from flask_cors import CORS
+from werkzeug.security import generate_password_hash, check_password_hash
+from werkzeug.utils import secure_filename
+from dotenv import load_dotenv
+
+load_dotenv()
+
+from server.models import db, User, Material, TopicMap, QuizAttempt, QuizQuestion, TopicScore, RevisionPlan
+from server.services import rag_engine, quiz_engine, gap_analyzer
+
+# ---------------------------------------------------------------------------
+# App Setup
+# ---------------------------------------------------------------------------
+app = Flask(__name__)
+app.config["SECRET_KEY"] = os.environ.get("SECRET_KEY") or secrets.token_hex(32)
+app.config["SQLALCHEMY_DATABASE_URI"] = "sqlite:///" + os.path.join(
+    os.path.dirname(__file__), "gapfinder.db"
+)
+app.config["SQLALCHEMY_TRACK_MODIFICATIONS"] = False
+app.config["MAX_CONTENT_LENGTH"] = 50 * 1024 * 1024  # 50 MB max upload
+app.config["UPLOAD_FOLDER"] = os.path.join(os.path.dirname(__file__), "uploads")
+
+_allowed_origins = os.environ.get(
+    "CORS_ORIGINS", "http://localhost:5173,http://127.0.0.1:5173"
+)
+CORS(
+    app,
+    supports_credentials=True,
+    origins=[origin.strip() for origin in _allowed_origins.split(",") if origin.strip()],
+)
+db.init_app(app)
+
+os.makedirs(app.config["UPLOAD_FOLDER"], exist_ok=True)
+
+ALLOWED_EXTENSIONS = {"pdf", "txt", "md"}
+
+
+def allowed_file(filename):
+    return "." in filename and filename.rsplit(".", 1)[1].lower() in ALLOWED_EXTENSIONS
+
+
+# ---------------------------------------------------------------------------
+# Auth Helpers
+# ---------------------------------------------------------------------------
+def login_required(f):
+    @wraps(f)
+    def decorated(*args, **kwargs):
+        user_id = session.get("user_id")
+        if not user_id:
+            return jsonify({"error": "Login required"}), 401
+        return f(*args, **kwargs)
+    return decorated
+
+
+def current_user():
+    user_id = session.get("user_id")
+    if user_id:
+        return db.session.get(User, user_id)
+    return None
+
+
+# ---------------------------------------------------------------------------
+# Auth Routes
+# ---------------------------------------------------------------------------
+@app.route("/api/auth/register", methods=["POST"])
+def register():
+    data = request.get_json(silent=True) or {}
+    username = data.get("username", "").strip()
+    email = data.get("email", "").strip()
+    password = data.get("password", "")
+
+    if not username or not email or not password:
+        return jsonify({"error": "All fields are required"}), 400
+
+    if User.query.filter((User.username == username) | (User.email == email)).first():
+        return jsonify({"error": "Username or email already exists"}), 409
+
+    user = User(
+        username=username,
+        email=email,
+        password_hash=generate_password_hash(password),
+    )
+    db.session.add(user)
+    db.session.commit()
+
+    session["user_id"] = user.id
+    return jsonify({"message": "Registered successfully", "user": user.to_dict()}), 201
+
+
+@app.route("/api/auth/login", methods=["POST"])
+def login():
+    data = request.get_json(silent=True) or {}
+    username = data.get("username", "").strip()
+    password = data.get("password", "")
+
+    user = User.query.filter_by(username=username).first()
+    if not user or not check_password_hash(user.password_hash, password):
+        return jsonify({"error": "Invalid credentials"}), 401
+
+    session["user_id"] = user.id
+    return jsonify({"message": "Logged in", "user": user.to_dict()})
+
+
+@app.route("/api/auth/logout", methods=["POST"])
+def logout():
+    session.pop("user_id", None)
+    return jsonify({"message": "Logged out"})
+
+
+@app.route("/api/auth/me", methods=["GET"])
+def me():
+    user = current_user()
+    if user:
+        return jsonify({"user": user.to_dict()})
+    return jsonify({"user": None}), 401
+
+
+# ---------------------------------------------------------------------------
+# Material Upload
+# ---------------------------------------------------------------------------
+@app.route("/api/materials/upload", methods=["POST"])
+@login_required
+def upload_material():
+    user = current_user()
+
+    if "file" not in request.files:
+        return jsonify({"error": "No file uploaded"}), 400
+
+    file = request.files["file"]
+    material_type = request.form.get("material_type", "notes")
+
+    if not file.filename:
+        return jsonify({"error": "No file selected"}), 400
+
+    if not allowed_file(file.filename):
+        return jsonify({"error": "Only PDF, TXT, and MD files are allowed"}), 400
+
+    filename = secure_filename(file.filename)
+    filepath = os.path.join(app.config["UPLOAD_FOLDER"], f"{user.id}_{filename}")
+    file.save(filepath)
+
+    # Extract text
+    if filename.lower().endswith(".pdf"):
+        content_text = rag_engine.extract_text_from_pdf(filepath)
+    else:
+        with open(filepath, "r", encoding="utf-8", errors="ignore") as f:
+            content_text = f.read()
+
+    if not content_text.strip():
+        os.remove(filepath)
+        return jsonify({"error": "Could not extract text from file"}), 400
+
+    # Chunk and store in vector DB
+    chunks = rag_engine.chunk_text(content_text, filename)
+    chunk_count = rag_engine.store_chunks(user.id, chunks, material_type)
+
+    # Save to relational DB
+    material = Material(
+        user_id=user.id,
+        filename=filename,
+        material_type=material_type,
+        content_text=content_text,
+        chunk_count=chunk_count,
+    )
+    db.session.add(material)
+    db.session.commit()
+
+    # If syllabus, auto-build topic map
+    topic_map_data = None
+    if material_type == "syllabus":
+        topic_map_data = _build_topic_map(user.id, content_text, material.id)
+    elif material_type == "past_paper":
+        # Update exam_frequency on existing parent topics
+        existing_topics = TopicMap.query.filter_by(user_id=user.id, parent_topic=None).all()
+        if existing_topics:
+            freq = rag_engine.count_exam_frequency(user.id, [t.topic_name for t in existing_topics])
+            for t in existing_topics:
+                if t.topic_name in freq:
+                    t.exam_frequency = freq[t.topic_name]
+            db.session.commit()
+
+    result = material.to_dict()
+    if topic_map_data:
+        result["topic_map"] = topic_map_data
+
+    return jsonify({"message": "Material uploaded and indexed", "material": result}), 201
+
+
+@app.route("/api/materials", methods=["GET"])
+@login_required
+def list_materials():
+    user = current_user()
+    materials = Material.query.filter_by(user_id=user.id).order_by(Material.uploaded_at.desc()).all()
+    return jsonify({"materials": [m.to_dict() for m in materials]})
+
+
+@app.route("/api/materials/<int:material_id>", methods=["DELETE"])
+@login_required
+def delete_material(material_id):
+    user = current_user()
+    material = Material.query.filter_by(id=material_id, user_id=user.id).first()
+    if not material:
+        return jsonify({"error": "Material not found"}), 404
+
+    db.session.delete(material)
+    db.session.commit()
+    return jsonify({"message": "Material deleted"})
+
+
+# ---------------------------------------------------------------------------
+# Topic Map
+# ---------------------------------------------------------------------------
+def _build_topic_map(user_id, syllabus_text, material_id):
+    """Build topic map from syllabus and store in DB."""
+    # Clear old topic map
+    TopicMap.query.filter_by(user_id=user_id).delete()
+
+    topics = rag_engine.generate_topic_map(user_id, syllabus_text)
+    result = []
+
+    for t in topics:
+        topic_name = t.get("topic", "Unknown")
+        # Main topic
+        tm = TopicMap(
+            user_id=user_id,
+            topic_name=topic_name,
+            parent_topic=None,
+            description=t.get("description", ""),
+            source_material_id=material_id,
+        )
+        db.session.add(tm)
+        result.append(tm)
+
+        # Subtopics
+        for sub in t.get("subtopics", []):
+            stm = TopicMap(
+                user_id=user_id,
+                topic_name=sub,
+                parent_topic=topic_name,
+                description="",
+                source_material_id=material_id,
+            )
+            db.session.add(stm)
+            result.append(stm)
+
+    db.session.commit()
+
+    # Count exam frequency if past papers exist
+    topic_names = [t.topic_name for t in result if t.parent_topic is None]
+    freq = rag_engine.count_exam_frequency(user_id, topic_names)
+    for t in result:
+        if t.topic_name in freq:
+            t.exam_frequency = freq[t.topic_name]
+    db.session.commit()
+
+    return [t.to_dict() for t in result]
+
+
+@app.route("/api/topic-map", methods=["GET"])
+@login_required
+def get_topic_map():
+    user = current_user()
+    topics = TopicMap.query.filter_by(user_id=user.id).all()
+    return jsonify({"topics": [t.to_dict() for t in topics]})
+
+
+@app.route("/api/topic-map/rebuild", methods=["POST"])
+@login_required
+def rebuild_topic_map():
+    user = current_user()
+    syllabus = Material.query.filter_by(user_id=user.id, material_type="syllabus").first()
+    if not syllabus:
+        return jsonify({"error": "No syllabus uploaded. Please upload a syllabus first."}), 400
+
+    result = _build_topic_map(user.id, syllabus.content_text, syllabus.id)
+    return jsonify({"message": "Topic map rebuilt", "topics": result})
+
+
+# ---------------------------------------------------------------------------
+# Quiz
+# ---------------------------------------------------------------------------
+@app.route("/api/quiz/generate", methods=["POST"])
+@login_required
+def generate_quiz():
+    user = current_user()
+    data = request.get_json() or {}
+    num_questions = data.get("num_questions", 10)
+
+    # Get topics from topic map
+    topics = TopicMap.query.filter_by(user_id=user.id, parent_topic=None).all()
+    if not topics:
+        # Fallback: try to get topics from materials
+        return jsonify({"error": "No topic map found. Please upload a syllabus first."}), 400
+
+    topic_names = [t.topic_name for t in topics]
+
+    # Generate questions
+    questions = quiz_engine.generate_quiz(user.id, topic_names, num_questions)
+
+    if not questions:
+        return jsonify({"error": "Could not generate questions. Make sure you have uploaded study materials."}), 400
+
+    # Create quiz attempt
+    attempt = QuizAttempt(
+        user_id=user.id,
+        total_questions=len(questions),
+    )
+    db.session.add(attempt)
+    db.session.flush()
+
+    # Store questions
+    for q in questions:
+        qq = QuizQuestion(
+            attempt_id=attempt.id,
+            topic=q["topic"],
+            question_text=q["question_text"],
+            options=q["options"],
+            correct_answer=q["correct_answer"],
+            explanation=q.get("explanation", ""),
+            citation=q.get("citation", ""),
+            source_chunk=q.get("source_chunk", ""),
+        )
+        db.session.add(qq)
+
+    db.session.commit()
+
+    return jsonify({
+        "message": f"Quiz generated with {len(questions)} questions",
+        "attempt": attempt.to_dict(),
+    })
+
+
+@app.route("/api/quiz/<int:attempt_id>/submit", methods=["POST"])
+@login_required
+def submit_quiz(attempt_id):
+    user = current_user()
+    attempt = QuizAttempt.query.filter_by(id=attempt_id, user_id=user.id).first()
+    if not attempt:
+        return jsonify({"error": "Quiz not found"}), 404
+
+    data = request.get_json(silent=True) or {}
+    answers = data.get("answers", {})  # {question_id: "A"/"B"/"C"/"D"}
+
+    correct_count = 0
+    results = []
+
+    for question in attempt.questions:
+        student_answer = answers.get(str(question.id), "")
+        if not student_answer:
+            continue
+
+        # Evaluate
+        eval_result = quiz_engine.evaluate_answer_detailed(
+            question.question_text,
+            question.options,
+            question.correct_answer,
+            student_answer,
+            question.source_chunk or "",
+            question.citation or "",
+        )
+
+        question.student_answer = eval_result["student_answer"]
+        question.is_correct = eval_result["is_correct"]
+        question.explanation = eval_result["explanation"]
+
+        if eval_result["is_correct"]:
+            correct_count += 1
+
+        results.append({
+            "question_id": question.id,
+            **eval_result,
+        })
+
+    # Update attempt
+    attempt.correct_answers = correct_count
+    attempt.score_percent = (correct_count / attempt.total_questions * 100) if attempt.total_questions else 0
+    attempt.completed_at = datetime.now(timezone.utc)
+
+    # Update topic scores
+    _update_topic_scores(user.id, attempt)
+
+    db.session.commit()
+
+    return jsonify({
+        "message": "Quiz submitted",
+        "score": attempt.score_percent,
+        "correct": correct_count,
+        "total": attempt.total_questions,
+        "results": results,
+        "attempt": attempt.to_dict(),
+    })
+
+
+def _update_topic_scores(user_id, attempt):
+    """Update per-topic scores after quiz submission."""
+    from collections import defaultdict
+    topic_stats = defaultdict(lambda: {"total": 0, "correct": 0})
+
+    for q in attempt.questions:
+        if q.student_answer is not None:
+            topic_stats[q.topic]["total"] += 1
+            if q.is_correct:
+                topic_stats[q.topic]["correct"] += 1
+
+    for topic, stats in topic_stats.items():
+        pct = (stats["correct"] / stats["total"] * 100) if stats["total"] else 0
+        if pct >= 75:
+            status = "strong"
+        elif pct >= 40:
+            status = "medium"
+        else:
+            status = "weak"
+
+        ts = TopicScore(
+            user_id=user_id,
+            topic=topic,
+            attempt_id=attempt.id,
+            total_questions=stats["total"],
+            correct=stats["correct"],
+            score_percent=round(pct, 1),
+            status=status,
+        )
+        db.session.add(ts)
+
+
+@app.route("/api/quiz/history", methods=["GET"])
+@login_required
+def quiz_history():
+    user = current_user()
+    attempts = QuizAttempt.query.filter_by(user_id=user.id).order_by(QuizAttempt.started_at.desc()).all()
+    return jsonify({"attempts": [a.to_dict() for a in attempts]})
+
+
+@app.route("/api/quiz/<int:attempt_id>", methods=["GET"])
+@login_required
+def get_quiz(attempt_id):
+    user = current_user()
+    attempt = QuizAttempt.query.filter_by(id=attempt_id, user_id=user.id).first()
+    if not attempt:
+        return jsonify({"error": "Quiz not found"}), 404
+    return jsonify({"attempt": attempt.to_dict()})
+
+
+# ---------------------------------------------------------------------------
+# Gap Report
+# ---------------------------------------------------------------------------
+@app.route("/api/gap-report", methods=["GET"])
+@login_required
+def get_gap_report():
+    user = current_user()
+
+    # Get latest completed attempt
+    attempt = QuizAttempt.query.filter_by(user_id=user.id).filter(
+        QuizAttempt.completed_at.isnot(None)
+    ).order_by(QuizAttempt.completed_at.desc()).first()
+
+    if not attempt:
+        return jsonify({"error": "No completed quizzes yet. Take a quiz first."}), 400
+
+    # Build question data
+    questions_data = []
+    for q in attempt.questions:
+        questions_data.append({
+            "topic": q.topic,
+            "is_correct": q.is_correct,
+            "question_text": q.question_text,
+        })
+
+    # Get exam frequency
+    topics = TopicMap.query.filter_by(user_id=user.id, parent_topic=None).all()
+    topic_freq = {t.topic_name: t.exam_frequency for t in topics}
+
+    report = gap_analyzer.analyze_gaps(questions_data, topic_freq)
+
+    return jsonify({"gap_report": report, "attempt_id": attempt.id})
+
+
+# ---------------------------------------------------------------------------
+# Revision Plan
+# ---------------------------------------------------------------------------
+@app.route("/api/revision-plan", methods=["POST"])
+@login_required
+def create_revision_plan():
+    user = current_user()
+    data = request.get_json() or {}
+    available_days = data.get("available_days", 7)
+    hours_per_day = data.get("hours_per_day", 2.0)
+
+    # Get gap report
+    attempt = QuizAttempt.query.filter_by(user_id=user.id).filter(
+        QuizAttempt.completed_at.isnot(None)
+    ).order_by(QuizAttempt.completed_at.desc()).first()
+
+    if not attempt:
+        return jsonify({"error": "No completed quizzes. Take a quiz first."}), 400
+
+    questions_data = [{
+        "topic": q.topic,
+        "is_correct": q.is_correct,
+        "question_text": q.question_text,
+    } for q in attempt.questions]
+
+    topics = TopicMap.query.filter_by(user_id=user.id, parent_topic=None).all()
+    topic_freq = {t.topic_name: t.exam_frequency for t in topics}
+
+    gap_report = gap_analyzer.analyze_gaps(questions_data, topic_freq)
+    plan = gap_analyzer.generate_revision_plan(gap_report, available_days, hours_per_day)
+
+    # Save plan
+    rp = RevisionPlan(
+        user_id=user.id,
+        plan_json=json.dumps(plan),
+        available_days=available_days,
+        hours_per_day=hours_per_day,
+    )
+    db.session.add(rp)
+    db.session.commit()
+
+    return jsonify({"plan": plan, "plan_id": rp.id})
+
+
+@app.route("/api/revision-plan", methods=["GET"])
+@login_required
+def get_revision_plan():
+    user = current_user()
+    rp = RevisionPlan.query.filter_by(user_id=user.id).order_by(RevisionPlan.created_at.desc()).first()
+    if not rp:
+        return jsonify({"error": "No revision plan yet. Generate one after taking a quiz."}), 400
+    return jsonify({"plan": rp.plan, "plan_id": rp.id})
+
+
+# ---------------------------------------------------------------------------
+# Explain Topic (RAG Chat)
+# ---------------------------------------------------------------------------
+@app.route("/api/explain", methods=["POST"])
+@login_required
+def explain_topic():
+    user = current_user()
+    data = request.get_json(silent=True) or {}
+    query = data.get("query", "").strip()
+
+    if not query:
+        return jsonify({"error": "Please provide a question or topic"}), 400
+
+    # RETRIEVAL
+    retrieved = rag_engine.retrieve(user.id, query, n_results=5)
+
+    if not retrieved:
+        return jsonify({
+            "answer": "I couldn't find relevant information in your uploaded materials. Please upload more study material.",
+            "sources": [],
+        })
+
+    # GENERATION
+    answer = rag_engine.generate_with_context(
+        prompt=f"Explain the following topic/question clearly and concisely for a student:\n\n{query}",
+        retrieved_chunks=retrieved,
+        system_instruction="Explain in simple, student-friendly language. Use bullet points where helpful.",
+    )
+
+    sources = [{
+        "filename": r["metadata"].get("filename", "Unknown"),
+        "page": r["metadata"].get("page", "?"),
+        "section": r["metadata"].get("section", "General"),
+        "relevance": r["relevance_score"],
+        "preview": r["text"][:200] + "...",
+    } for r in retrieved]
+
+    return jsonify({"answer": answer, "sources": sources})
+
+
+# ---------------------------------------------------------------------------
+# Progress Dashboard
+# ---------------------------------------------------------------------------
+@app.route("/api/progress", methods=["GET"])
+@login_required
+def get_progress():
+    user = current_user()
+    scores = TopicScore.query.filter_by(user_id=user.id).order_by(TopicScore.recorded_at).all()
+    scores_data = [s.to_dict() for s in scores]
+    progress = gap_analyzer.get_progress_data(scores_data)
+
+    # Add attempt history
+    attempts = QuizAttempt.query.filter_by(user_id=user.id).filter(
+        QuizAttempt.completed_at.isnot(None)
+    ).order_by(QuizAttempt.started_at).all()
+
+    progress["attempts"] = [{
+        "id": a.id,
+        "date": a.completed_at.isoformat() if a.completed_at else None,
+        "score_percent": a.score_percent,
+        "total_questions": a.total_questions,
+        "correct_answers": a.correct_answers,
+    } for a in attempts]
+
+    return jsonify({"progress": progress})
+
+
+# ---------------------------------------------------------------------------
+# Health / Info
+# ---------------------------------------------------------------------------
+@app.route("/api/health", methods=["GET"])
+def health():
+    return jsonify({"status": "ok", "app": "GapFinder AI", "version": "1.0.0"})
+
+
+@app.route("/api/rag-info", methods=["GET"])
+def rag_info():
+    """Explain how RAG is used in the system — for judges/reviewers."""
+    return jsonify({
+        "rag_architecture": {
+            "retrieval": {
+                "description": "Student materials (PDFs, text) are chunked and embedded using sentence-transformers, then stored in ChromaDB vector database.",
+                "components": ["PDF text extraction (pdfplumber/PyPDF2)", "Text chunking with overlap", "Embedding (all-MiniLM-L6-v2)", "ChromaDB vector store"],
+                "when_used": "Every time a question is generated, an answer is evaluated, or a topic is explained.",
+            },
+            "generation": {
+                "description": "Gemini LLM receives ONLY retrieved chunks as context. It is strictly prompted to use only the provided source material.",
+                "components": ["Google Gemini 3.5 Flash Lite", "Strict system prompts", "Citation enforcement"],
+                "when_used": "Quiz generation, answer evaluation, topic explanation, revision plan creation.",
+            },
+            "separation": {
+                "description": "Retrieval and generation are kept strictly separate. The LLM never accesses the vector store directly — retrieved chunks are passed as text context.",
+                "flow": "Query → ChromaDB similarity search → Top-K chunks → Gemini (with chunks as context) → Response with citations",
+            },
+        }
+    })
+
+
+# ---------------------------------------------------------------------------
+# DB Init & Demo Data
+# ---------------------------------------------------------------------------
+def init_db():
+    with app.app_context():
+        db.create_all()
+        if os.environ.get("ENABLE_DEMO_USER", "true").strip().lower() in {"1", "true", "yes"}:
+            if not User.query.filter_by(username="demo").first():
+                db.session.add(User(
+                    username="demo",
+                    email="demo@gapfinder.ai",
+                    password_hash=generate_password_hash("demo123"),
+                ))
+                db.session.commit()
+
+
+# ---------------------------------------------------------------------------
+# Main
+# ---------------------------------------------------------------------------
+if __name__ == "__main__":
+    init_db()
+    print("GapFinder AI backend running on http://localhost:5000")
+    app.run(debug=False, use_reloader=False, port=5000)

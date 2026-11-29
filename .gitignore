@@ -1,0 +1,50 @@
+# Environment and secrets
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.Python
+venv/
+.venv/
+env/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# Runtime data (created locally; never commit uploaded study material)
+*.db
+*.sqlite
+*.sqlite3
+uploads/
+chroma_data/
+
+# Node and frontend build output
+node_modules/
+dist/
+.vite/
+*.local
+*.tsbuildinfo
+
+# Logs
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+
+# OS, editors, and tool internals
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+.kilo/
