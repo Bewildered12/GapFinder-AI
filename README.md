@@ -20,7 +20,7 @@
 
 An AI-powered study workspace that turns a student's own syllabus, notes, and past papers into organised material, grounded explanations, a personal revision plan, and progress tracking. Teachers get a parallel view: they create a class, share a code, and see which topics the class struggles with most.
 
-GapFinder AI helps students work from the material they already have. It extracts and indexes uploaded documents, builds a topic map, answers questions with retrieval-augmented generation (RAG), and cites the source behind each answer. Diagnostic quizzes, gap reports, and updating revision plans are part of that workflow — useful features, not the whole product. Teachers see only aggregated class results, never individual student answers.
+GapFinder AI starts with the material students already have — syllabuses, notes, and past papers. It extracts and indexes those files, maps their topics, and answers questions using only the relevant passages they contain, with a citation back to the source. Diagnostic quizzes, gap reports, and revision plans build on that foundation to show students what to work on next. Teachers see only aggregated class results, never individual student answers.
 
 ## Why it exists
 
