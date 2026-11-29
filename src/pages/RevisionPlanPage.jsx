@@ -89,7 +89,7 @@ export default function RevisionPlanPage() {
       />
 
       {!plan ? (
-        <EmptyState icon={CalendarDays} title="No plan yet" description="Complete a diagnostic test, then generate a revision plan tailored to your gaps." action={<button onClick={regenerate} className="gf-btn-indigo">Generate plan</button>} />
+        <EmptyState icon={CalendarDays} title="No plan yet" description="Check your level first, then generate a revision plan tailored to your gaps." action={<button onClick={regenerate} className="gf-btn-indigo">Generate plan</button>} />
       ) : (
         <div className="grid gap-5 xl:grid-cols-[1.6fr_1fr]">
           <div className="space-y-5">

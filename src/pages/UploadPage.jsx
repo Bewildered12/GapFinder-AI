@@ -72,14 +72,14 @@ export default function UploadPage() {
   const [materials, setMaterials] = useState([]);
   const [loading, setLoading] = useState(true);
   const [type, setType] = useState('syllabus');
-  const [file, setFile] = useState(null);
+  const [files, setFiles] = useState([]);
   const [dragOver, setDragOver] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [building, setBuilding] = useState(false);
   const [confirm, setConfirm] = useState(null);
   const [toast, setToast] = useState(null);
-  const [analysisResult, setAnalysisResult] = useState(null);
-  const [pendingMaterialId, setPendingMaterialId] = useState(null);
+  const [analysisResults, setAnalysisResults] = useState([]);
+  const [pendingMaterialIds, setPendingMaterialIds] = useState([]);
 
   const load = () => {
     getMaterials()
@@ -97,62 +97,110 @@ export default function UploadPage() {
   }, [materials]);
 
   useEffect(() => {
-    if (!pendingMaterialId) return;
-    const processed = materials.find(
-      (item) => item.id === pendingMaterialId && item.status === 'indexed',
+    if (pendingMaterialIds.length === 0) return;
+    const processed = materials.filter(
+      (item) => pendingMaterialIds.includes(item.id) && item.status === 'indexed',
     );
-    if (processed) {
-      setAnalysisResult(toAnalysisResult(processed));
-      setPendingMaterialId(null);
-      setToast({ tone: 'success', message: 'Document successfully analyzed.' });
+    if (processed.length > 0) {
+      setAnalysisResults((prev) => {
+        const seen = new Set(prev.map((item) => item.materialId || item.filename));
+        const next = processed
+          .filter((item) => !seen.has(item.id) && !seen.has(item.filename))
+          .map((item) => ({ ...toAnalysisResult(item), materialId: item.id }));
+        return next.length > 0 ? [...next, ...prev] : prev;
+      });
+      const processedIds = new Set(processed.map((item) => item.id));
+      setPendingMaterialIds((prev) => prev.filter((id) => !processedIds.has(id)));
+      if (processed.length === pendingMaterialIds.length) {
+        setToast({ tone: 'success', message: processed.length === 1 ? 'Document successfully analyzed.' : `${processed.length} documents successfully analyzed.` });
+      }
     }
-  }, [materials, pendingMaterialId]);
+  }, [materials, pendingMaterialIds]);
 
-  const selectFile = (candidate) => {
-    if (!candidate) {
-      setFile(null);
-      return;
+  const selectFiles = (candidates) => {
+    const picked = Array.from(candidates || []);
+    if (picked.length === 0) return;
+    const errors = [];
+    setFiles((prev) => {
+      const next = [...prev];
+      picked.forEach((candidate) => {
+        const error = getUploadError(candidate);
+        if (error) {
+          errors.push(`${candidate.name}: ${error}`);
+          return;
+        }
+        const duplicate = next.some((item) => item.name === candidate.name && item.size === candidate.size && item.lastModified === candidate.lastModified);
+        if (!duplicate) next.push(candidate);
+      });
+      return next;
+    });
+    if (errors.length > 0) {
+      setToast({ tone: 'error', message: errors[0] + (errors.length > 1 ? ` (+${errors.length - 1} more)` : '') });
     }
-    const error = getUploadError(candidate);
-    if (error) {
-      setFile(null);
-      if (inputRef.current) inputRef.current.value = '';
-      setToast({ tone: 'error', message: error });
-      return;
-    }
-    setFile(candidate);
+    if (inputRef.current) inputRef.current.value = '';
+  };
+
+  const removeSelectedFile = (index) => {
+    setFiles((prev) => prev.filter((_, i) => i !== index));
   };
 
   const handleUpload = async (event) => {
     event?.preventDefault();
-    if (!file || uploading) return;
-    const error = getUploadError(file);
-    if (error) {
-      setToast({ tone: 'error', message: error });
+    if (files.length === 0 || uploading) return;
+    const invalid = files.map((candidate) => ({ candidate, error: getUploadError(candidate) })).find((item) => item.error);
+    if (invalid) {
+      setToast({ tone: 'error', message: invalid.error });
       return;
     }
+
     setUploading(true);
+    const pendingIds = [];
+    const immediateResults = [];
+    let successCount = 0;
+    const failures = [];
+
     try {
-      const res = await uploadMaterial(file, type);
-      const material = res.data.material;
-      const analysis = res.data.analysis
-        || (material?.status === 'indexed' ? toAnalysisResult(material) : null);
-      if (analysis) {
-        setAnalysisResult(analysis);
-      } else if (material?.id) {
-        setPendingMaterialId(material.id);
-      }
-      setFile(null);
-      if (inputRef.current) inputRef.current.value = '';
-      setToast({
-        tone: 'success',
-        message: analysis
-          ? 'Document successfully analyzed.'
-          : 'Processing started. The analysis will appear shortly.',
+      const results = await Promise.allSettled(files.map((file) => uploadMaterial(file, type)));
+      results.forEach((result, index) => {
+        const file = files[index];
+        if (result.status !== 'fulfilled') {
+          const err = result.reason;
+          failures.push(`${file.name}: ${err?.response?.data?.error || err?.message || 'Upload failed.'}`);
+          return;
+        }
+        successCount += 1;
+        const material = result.value.data.material;
+        const analysis = result.value.data.analysis
+          || (material?.status === 'indexed' ? toAnalysisResult(material) : null);
+        if (analysis) {
+          immediateResults.push({ ...analysis, materialId: material?.id });
+        } else if (material?.id) {
+          pendingIds.push(material.id);
+        }
       });
-      load();
-    } catch (err) {
-      setToast({ tone: 'error', message: err.response?.data?.error || err.message || 'Upload failed. Try a supported file under 10 MB.' });
+
+      if (immediateResults.length > 0) {
+        setAnalysisResults((prev) => [...immediateResults, ...prev]);
+      }
+      if (pendingIds.length > 0) {
+        setPendingMaterialIds((prev) => [...pendingIds, ...prev]);
+      }
+      if (successCount > 0) {
+        setFiles([]);
+        if (inputRef.current) inputRef.current.value = '';
+      }
+
+      if (failures.length > 0 && successCount > 0) {
+        setToast({ tone: 'error', message: `Uploaded ${successCount} file(s), but ${failures.length} failed. ${failures[0]}` });
+      } else if (failures.length > 0) {
+        setToast({ tone: 'error', message: failures[0] });
+      } else if (pendingIds.length > 0) {
+        setToast({ tone: 'success', message: successCount === 1 ? 'Processing started. The analysis will appear shortly.' : `${successCount} files uploaded. Analysis will appear shortly.` });
+      } else {
+        setToast({ tone: 'success', message: successCount === 1 ? 'Document successfully analyzed.' : `${successCount} documents successfully analyzed.` });
+      }
+
+      if (successCount > 0) load();
     } finally {
       setUploading(false);
     }
@@ -192,7 +240,7 @@ export default function UploadPage() {
       <PageHeader
         kicker="Knowledge sources"
         title="My study materials"
-        subtitle="Upload your syllabus, textbook chapters, notes and previous papers. Everything the AI says is cited back to these sources."
+        subtitle="Upload one or more syllabi, textbook chapters, notes and previous papers at once. Everything the AI says is cited back to these sources."
         actions={
           <button onClick={handleBuild} disabled={building} className="gf-btn-indigo">
             {building ? <Loader2 className="h-4 w-4 animate-spin" /> : <Sparkles className="h-4 w-4" />}
@@ -243,67 +291,92 @@ export default function UploadPage() {
               onDrop={(event) => {
                 event.preventDefault();
                 setDragOver(false);
-                if (event.dataTransfer.files?.[0]) selectFile(event.dataTransfer.files[0]);
+                if (event.dataTransfer.files?.length) selectFiles(event.dataTransfer.files);
               }}
-              className={`relative flex flex-col items-center justify-center rounded-2xl border-2 border-dashed px-5 py-10 text-center transition ${dragOver ? 'border-indigo-400 bg-indigo-50/60' : file ? 'border-emerald-300 bg-emerald-50/30' : 'border-slate-300 bg-slate-50/40 hover:border-indigo-300'}`}
+              className={`relative flex flex-col items-center justify-center rounded-2xl border-2 border-dashed px-5 py-10 text-center transition ${dragOver ? 'border-indigo-400 bg-indigo-50/60' : files.length > 0 ? 'border-emerald-300 bg-emerald-50/30' : 'border-slate-300 bg-slate-50/40 hover:border-indigo-300'}`}
             >
               <input
                 ref={inputRef}
                 id="material-file"
                 type="file"
+                multiple
                 accept={UPLOAD_ACCEPT}
-                onChange={(event) => selectFile(event.target.files?.[0] || null)}
+                onChange={(event) => selectFiles(event.target.files || [])}
                 className="hidden"
               />
-              {file ? (
+              {files.length > 0 ? (
                 <>
                   <div className="mb-3 grid h-12 w-12 place-items-center rounded-2xl bg-white text-emerald-600 shadow-sm ring-1 ring-emerald-200"><FileUp className="h-5 w-5" /></div>
-                  <p className="max-w-full truncate text-sm font-semibold text-ink">{file.name}</p>
-                  <p className="mt-1 text-xs text-muted">{formatFileSize(file.size)} · {typeMeta[type].label}</p>
-                  <button type="button" onClick={() => { setFile(null); if (inputRef.current) inputRef.current.value = ''; }} className="mt-3 flex items-center gap-1 text-[11px] font-semibold text-slate-500 hover:text-red-600">
-                    <X className="h-3 w-3" /> Remove
-                  </button>
+                  <p className="text-sm font-semibold text-ink">{files.length} file{files.length === 1 ? '' : 's'} selected</p>
+                  <p className="mt-1 text-xs text-muted">They will be uploaded as {typeMeta[type].label.toLowerCase()} sources.</p>
+                  <div className="mt-4 w-full max-w-xl space-y-2 text-left">
+                    {files.map((selectedFile, index) => (
+                      <div key={`${selectedFile.name}-${selectedFile.lastModified}-${index}`} className="flex items-center gap-3 rounded-xl border border-emerald-100 bg-white px-3 py-2">
+                        <div className="min-w-0 flex-1">
+                          <p className="truncate text-xs font-semibold text-ink">{selectedFile.name}</p>
+                          <p className="text-[11px] text-muted">{formatFileSize(selectedFile.size)}</p>
+                        </div>
+                        <button type="button" onClick={() => removeSelectedFile(index)} className="flex items-center gap-1 text-[11px] font-semibold text-slate-500 hover:text-red-600">
+                          <X className="h-3 w-3" /> Remove
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                  <div className="mt-3 flex items-center gap-3">
+                    <label htmlFor="material-file" className="cursor-pointer text-[11px] font-semibold text-indigo-600 hover:text-indigo-800">Add more files</label>
+                    <button type="button" onClick={() => { setFiles([]); if (inputRef.current) inputRef.current.value = ''; }} className="text-[11px] font-semibold text-slate-500 hover:text-red-600">
+                      Clear all
+                    </button>
+                  </div>
                 </>
               ) : (
                 <>
                   <div className="mb-3 grid h-12 w-12 place-items-center rounded-2xl bg-white text-indigo-600 shadow-sm ring-1 ring-slate-200"><CloudUpload className="h-5 w-5" /></div>
-                  <p className="text-sm font-semibold text-ink">Drop your file here</p>
+                  <p className="text-sm font-semibold text-ink">Drop your files here</p>
                   <p className="mt-1 text-xs text-muted">or <label htmlFor="material-file" className="cursor-pointer font-semibold text-indigo-600 hover:text-indigo-800">browse your computer</label></p>
-                  <p className="mt-4 flex items-center gap-1.5 text-[10px] text-slate-400"><Info className="h-3 w-3" /> Text is extracted and indexed; images are transcribed with Gemini</p>
+                  <p className="mt-4 flex items-center gap-1.5 text-[10px] text-slate-400"><Info className="h-3 w-3" /> Select multiple files at once; images are transcribed with Gemini</p>
                 </>
               )}
             </div>
-            <button type="submit" disabled={!file || uploading} className="gf-btn-primary mt-4 w-full !py-3">
-              {uploading ? <><Loader2 className="h-4 w-4 animate-spin" /> Uploading & indexing…</> : <><FileUp className="h-4 w-4" /> Upload & index source</>}
+            <button type="submit" disabled={files.length === 0 || uploading} className="gf-btn-primary mt-4 w-full !py-3">
+              {uploading ? <><Loader2 className="h-4 w-4 animate-spin" /> Uploading & indexing…</> : <><FileUp className="h-4 w-4" /> Upload & index {files.length > 1 ? `${files.length} sources` : 'source'}</>}
             </button>
           </form>
 
-          {analysisResult && (
-            <div className="mt-4 rounded-2xl border border-emerald-200 bg-emerald-50/60 p-4">
-              <div className="flex items-start gap-3">
-                <div className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-white text-emerald-600 shadow-sm ring-1 ring-emerald-200"><CheckCircle2 className="h-5 w-5" /></div>
-                <div className="min-w-0 flex-1">
-                  <p className="text-sm font-bold text-emerald-900">Document successfully analyzed</p>
-                  <p className="mt-1 truncate text-[13px] font-semibold text-ink">{analysisResult.filename}</p>
-                  <p className="mt-0.5 text-[11px] text-muted">{formatFileSize(analysisResult.fileSize)} · {analysisResult.pages} pages</p>
-                </div>
-                <span className="gf-badge gf-badge-strong"><Check className="h-3 w-3" /> Processed</span>
+          {analysisResults.length > 0 && (
+            <div className="mt-4 space-y-3 rounded-2xl border border-emerald-200 bg-emerald-50/60 p-4">
+              <div className="flex items-center justify-between gap-3">
+                <p className="text-sm font-bold text-emerald-900">
+                  {analysisResults.length === 1 ? 'Document successfully analyzed' : `${analysisResults.length} documents successfully analyzed`}
+                </p>
+                <button type="button" onClick={() => setAnalysisResults([])} className="flex items-center gap-1 text-[11px] font-semibold text-slate-500 hover:text-slate-700">
+                  <X className="h-3 w-3" /> Dismiss all
+                </button>
               </div>
-              <div className="mt-4 grid grid-cols-3 gap-2">
-                {[
-                  { label: 'Topics found', value: analysisResult.topicsFound },
-                  { label: 'Pages indexed', value: analysisResult.pagesIndexed },
-                  { label: 'Chunks created', value: analysisResult.chunksCreated },
-                ].map((metric) => (
-                  <div key={metric.label} className="rounded-xl border border-emerald-100 bg-white p-3 text-center">
-                    <p className="gf-mono text-lg font-bold text-ink">{metric.value}</p>
-                    <p className="mt-0.5 text-[10px] font-medium text-slate-500">{metric.label}</p>
+              {analysisResults.map((analysisResult, index) => (
+                <div key={analysisResult.materialId || `${analysisResult.filename}-${index}`} className="rounded-xl border border-emerald-100 bg-white p-3">
+                  <div className="flex items-start gap-3">
+                    <div className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-emerald-50 text-emerald-600 ring-1 ring-emerald-200"><CheckCircle2 className="h-4 w-4" /></div>
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate text-[13px] font-semibold text-ink">{analysisResult.filename}</p>
+                      <p className="mt-0.5 text-[11px] text-muted">{formatFileSize(analysisResult.fileSize)} · {analysisResult.pages} pages</p>
+                    </div>
+                    <span className="gf-badge gf-badge-strong"><Check className="h-3 w-3" /> Processed</span>
                   </div>
-                ))}
-              </div>
-              <button type="button" onClick={() => setAnalysisResult(null)} className="mt-3 flex items-center gap-1 text-[11px] font-semibold text-slate-500 hover:text-slate-700">
-                <X className="h-3 w-3" /> Dismiss
-              </button>
+                  <div className="mt-3 grid grid-cols-3 gap-2">
+                    {[
+                      { label: 'Topics found', value: analysisResult.topicsFound },
+                      { label: 'Pages indexed', value: analysisResult.pagesIndexed },
+                      { label: 'Chunks created', value: analysisResult.chunksCreated },
+                    ].map((metric) => (
+                      <div key={metric.label} className="rounded-lg border border-emerald-100 bg-emerald-50/40 p-2 text-center">
+                        <p className="gf-mono text-base font-bold text-ink">{metric.value}</p>
+                        <p className="mt-0.5 text-[10px] font-medium text-slate-500">{metric.label}</p>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              ))}
             </div>
           )}
         </Card>
@@ -337,7 +410,7 @@ export default function UploadPage() {
       <div className="mt-7">
         <SectionHeader title="Source documents" description={`${materials.length} files in your workspace`} />
         {loading ? <LoadingBlock rows={2} /> : materials.length === 0 ? (
-          <EmptyState icon={FileText} title="No materials yet" description="Upload a syllabus to start building your topic map." action={<label htmlFor="material-file" className="gf-btn-indigo cursor-pointer">Choose a file</label>} />
+          <EmptyState icon={FileText} title="No materials yet" description="Upload a syllabus to start building your topic map." action={<label htmlFor="material-file" className="gf-btn-indigo cursor-pointer">Choose files</label>} />
         ) : (
           <div className="grid gap-3 lg:grid-cols-2">
             {materials.map((item) => {

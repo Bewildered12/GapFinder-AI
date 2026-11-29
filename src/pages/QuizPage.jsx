@@ -155,7 +155,7 @@ export default function QuizPage() {
       <div>
         <PageHeader
           kicker="Diagnostic assessment"
-          title="Diagnostic test"
+          title="Check Your Level"
           subtitle="Answer questions generated from your uploaded material. Every question is traced back to a source, and your results become your gap report."
         />
 
@@ -519,5 +519,5 @@ export default function QuizPage() {
     );
   }
 
-  return <div><PageHeader title="Diagnostic test" /><LoadingBlock rows={2} /></div>;
+  return <div><PageHeader title="Check Your Level" /><LoadingBlock rows={2} /></div>;
 }

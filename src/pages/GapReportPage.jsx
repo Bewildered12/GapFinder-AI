@@ -204,7 +204,7 @@ export default function GapReportPage() {
     return (
       <div>
         <PageHeader title="Knowledge gap report" subtitle="A precise diagnosis of what you know and what you don't." />
-        <EmptyState icon={ClipboardList} title="No report yet" description="Complete a diagnostic test to generate your personalised knowledge gap report." action={<Link to="/quiz" className="gf-btn-indigo">Start diagnostic</Link>} />
+        <EmptyState icon={ClipboardList} title="No report yet" description="Check your level to generate your personalised knowledge gap report." action={<Link to="/quiz" className="gf-btn-indigo">Check your level</Link>} />
       </div>
     );
   }

@@ -139,7 +139,7 @@ export default function DashboardPage() {
         actions={
           <>
             <Link to="/upload" className="gf-btn-secondary"><FileUp className="h-4 w-4" /> Upload material</Link>
-            <Link to="/quiz" className="gf-btn-indigo"><Play className="h-4 w-4 fill-current" /> Start diagnostic test</Link>
+            <Link to="/quiz" className="gf-btn-indigo"><Play className="h-4 w-4 fill-current" /> Check your level</Link>
           </>
         }
       />
