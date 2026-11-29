@@ -181,6 +181,7 @@ const EMPTY_DETAILS = {
   teacherIdNumber: '',
   course: '',
   semester: '',
+  department: '',
 };
 
 export default function LoginPage() {
@@ -440,6 +441,9 @@ export default function LoginPage() {
                           role: option.id,
                           rollNumber: option.id === 'student' ? current.rollNumber : '',
                           teacherIdNumber: option.id === 'teacher' ? current.teacherIdNumber : '',
+                          course: option.id === 'student' ? current.course : '',
+                          semester: option.id === 'student' ? current.semester : '',
+                          department: option.id === 'teacher' ? current.department : '',
                         }))}
                         className={`flex-1 rounded-lg px-4 py-2 text-xs font-semibold transition ${
                           details.role === option.id
@@ -500,20 +504,32 @@ export default function LoginPage() {
                       />
                     </div>
                   </div>
-                  <div>
-                    <label className="gf-label" htmlFor="course">Class / Course <span className="font-normal text-slate-400">(optional)</span></label>
-                    <div className="relative">
-                      <BookOpen className="absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
-                      <input id="course" className="gf-input !pl-10" placeholder="B.Tech ECE" autoComplete="organization-title" {...field('course')} />
+                  {details.role === 'student' ? (
+                    <>
+                      <div>
+                        <label className="gf-label" htmlFor="course">Class / Course <span className="font-normal text-slate-400">(optional)</span></label>
+                        <div className="relative">
+                          <BookOpen className="absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                          <input id="course" className="gf-input !pl-10" placeholder="B.Tech ECE" autoComplete="organization-title" {...field('course')} />
+                        </div>
+                      </div>
+                      <div className="sm:col-span-2">
+                        <label className="gf-label" htmlFor="semester">Semester <span className="font-normal text-slate-400">(optional)</span></label>
+                        <div className="relative">
+                          <GraduationCap className="absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                          <input id="semester" className="gf-input !pl-10" placeholder="Semester VI" autoComplete="off" {...field('semester')} />
+                        </div>
+                      </div>
+                    </>
+                  ) : (
+                    <div className="sm:col-span-2">
+                      <label className="gf-label" htmlFor="department">Department <span className="font-normal text-slate-400">(optional)</span></label>
+                      <div className="relative">
+                        <BookOpen className="absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                        <input id="department" className="gf-input !pl-10" placeholder="Electronics & Communication Engineering" autoComplete="organization-title" {...field('department')} />
+                      </div>
                     </div>
-                  </div>
-                  <div className="sm:col-span-2">
-                    <label className="gf-label" htmlFor="semester">Semester <span className="font-normal text-slate-400">(optional)</span></label>
-                    <div className="relative">
-                      <GraduationCap className="absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
-                      <input id="semester" className="gf-input !pl-10" placeholder="Semester VI" autoComplete="off" {...field('semester')} />
-                    </div>
-                  </div>
+                  )}
                 </div>
                 <div className="grid gap-4 sm:grid-cols-2">
                   <div>

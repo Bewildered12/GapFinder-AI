@@ -43,6 +43,7 @@ export default function SettingsPage() {
     teacherIdNumber: user?.teacherIdNumber || '',
     course: user?.course || '',
     semester: user?.semester || '',
+    department: user?.department || '',
   });
   const [savingProfile, setSavingProfile] = useState(false);
   const [password, setPassword] = useState({ current: '', next: '', confirm: '' });
@@ -64,6 +65,7 @@ export default function SettingsPage() {
       teacherIdNumber: user.teacherIdNumber || '',
       course: user.course || '',
       semester: user.semester || '',
+      department: user.department || '',
     });
     setPassword({ current: '', next: '', confirm: '' });
   }, [user]);
@@ -75,7 +77,8 @@ export default function SettingsPage() {
     && profile.rollNumber.trim() === (user?.rollNumber || '')
     && profile.teacherIdNumber.trim() === (user?.teacherIdNumber || '')
     && profile.course.trim() === (user?.course || '')
-    && profile.semester.trim() === (user?.semester || '');
+    && profile.semester.trim() === (user?.semester || '')
+    && profile.department.trim() === (user?.department || '');
 
   const saveProfile = async (event) => {
     event.preventDefault();
@@ -86,6 +89,7 @@ export default function SettingsPage() {
     const teacherIdNumber = profile.teacherIdNumber.trim();
     const course = profile.course.trim();
     const semester = profile.semester.trim();
+    const department = profile.department.trim();
     if (name.length < 2 || name.length > 120) {
       setToast({ tone: 'error', message: 'Name must be 2-120 characters.' });
       return;
@@ -114,9 +118,13 @@ export default function SettingsPage() {
       setToast({ tone: 'error', message: 'Semester must be 1-40 characters and use letters, numbers, spaces, dots, hyphens, or underscores.' });
       return;
     }
+    if (department && !/^[A-Za-z0-9][A-Za-z0-9 .,&()/-]{1,119}$/.test(department)) {
+      setToast({ tone: 'error', message: 'Department must be 2-120 characters and use letters, numbers, spaces, dots, commas, ampersands, hyphens, slashes, or parentheses.' });
+      return;
+    }
     setSavingProfile(true);
     try {
-      const res = await updateProfile({ name, username, phone, rollNumber, teacherIdNumber, course, semester });
+      const res = await updateProfile({ name, username, phone, rollNumber, teacherIdNumber, course, semester, department });
       const saved = res.data.user || {};
       setProfile({
         name: saved.name || saved.fullName || saved.username || name,
@@ -126,6 +134,7 @@ export default function SettingsPage() {
         teacherIdNumber: saved.teacherIdNumber || '',
         course: saved.course || '',
         semester: saved.semester || '',
+        department: saved.department || '',
       });
       setToast({ tone: 'success', message: 'Your profile has been updated.' });
     } catch (err) {
@@ -267,7 +276,9 @@ export default function SettingsPage() {
           <Card className="p-6">
             <SectionHeader
               title="Edit profile"
-              description={`Update your display name, username, mobile number, ${isTeacher ? 'teacher ID number' : 'roll number'}, class/course, and semester.`}
+              description={isTeacher
+                ? 'Update your display name, username, mobile number, teacher ID number, and department.'
+                : 'Update your display name, username, mobile number, roll number, class/course, and semester.'}
             />
             <form onSubmit={saveProfile} className="mt-4 grid gap-4 sm:grid-cols-2">
               <div>
@@ -335,37 +346,56 @@ export default function SettingsPage() {
                   />
                 </div>
               </div>
-              <div>
-                <label className="gf-label" htmlFor="profile-course">Class / Course</label>
-                <div className="relative">
-                  <BookOpen className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
-                  <input
-                    id="profile-course"
-                    className="gf-input !pl-10"
-                    value={profile.course}
-                    onChange={(event) => setProfile((prev) => ({ ...prev, course: event.target.value }))}
-                    placeholder="B.Tech ECE"
-                    autoComplete="organization-title"
-                  />
+              {isTeacher ? (
+                <div className="sm:col-span-2">
+                  <label className="gf-label" htmlFor="profile-department">Department</label>
+                  <div className="relative">
+                    <BookOpen className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                    <input
+                      id="profile-department"
+                      className="gf-input !pl-10"
+                      value={profile.department}
+                      onChange={(event) => setProfile((prev) => ({ ...prev, department: event.target.value }))}
+                      placeholder="Electronics & Communication Engineering"
+                      autoComplete="organization-title"
+                    />
+                  </div>
                 </div>
-              </div>
-              <div>
-                <label className="gf-label" htmlFor="profile-semester">Semester</label>
-                <div className="relative">
-                  <GraduationCap className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
-                  <input
-                    id="profile-semester"
-                    className="gf-input !pl-10"
-                    value={profile.semester}
-                    onChange={(event) => setProfile((prev) => ({ ...prev, semester: event.target.value }))}
-                    placeholder="Semester VI"
-                    autoComplete="off"
-                  />
-                </div>
-              </div>
+              ) : (
+                <>
+                  <div>
+                    <label className="gf-label" htmlFor="profile-course">Class / Course</label>
+                    <div className="relative">
+                      <BookOpen className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                      <input
+                        id="profile-course"
+                        className="gf-input !pl-10"
+                        value={profile.course}
+                        onChange={(event) => setProfile((prev) => ({ ...prev, course: event.target.value }))}
+                        placeholder="B.Tech ECE"
+                        autoComplete="organization-title"
+                      />
+                    </div>
+                  </div>
+                  <div>
+                    <label className="gf-label" htmlFor="profile-semester">Semester</label>
+                    <div className="relative">
+                      <GraduationCap className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                      <input
+                        id="profile-semester"
+                        className="gf-input !pl-10"
+                        value={profile.semester}
+                        onChange={(event) => setProfile((prev) => ({ ...prev, semester: event.target.value }))}
+                        placeholder="Semester VI"
+                        autoComplete="off"
+                      />
+                    </div>
+                  </div>
+                </>
+              )}
               <div className="flex flex-wrap items-center justify-between gap-3 sm:col-span-2">
                 <p className="max-w-md text-[10px] leading-relaxed text-slate-400">
-                  Your username must be 3-30 characters. {isTeacher ? 'Teacher ID number' : 'Roll number'} is required; class/course and semester are optional.
+                  Your username must be 3-30 characters. {isTeacher ? 'Teacher ID number is required; department is optional.' : 'Roll number is required; class/course and semester are optional.'}
                 </p>
                 <button
                   type="submit"

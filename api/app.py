@@ -155,6 +155,7 @@ PHONE_PATTERN = re.compile(r"^\+?[0-9][0-9\s()-]{6,20}$")
 ID_NUMBER_PATTERN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9 /_.-]{1,39}$")
 COURSE_PATTERN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9 .,&()/-]{1,119}$")
 SEMESTER_PATTERN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9 ._-]{0,39}$")
+DEPARTMENT_PATTERN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9 .,&()/-]{1,119}$")
 VALID_ROLES = {"student", "teacher"}
 DELETION_GRACE_DAYS = 7
 OTP_TTL_SECONDS = 600
@@ -204,6 +205,17 @@ def clean_semester(value, required=False):
         return "", None
     if not SEMESTER_PATTERN.fullmatch(cleaned):
         return None, "Semester must be 1-40 characters and use letters, numbers, spaces, dots, hyphens, or underscores."
+    return cleaned, None
+
+
+def clean_department(value, required=False):
+    cleaned = str(value or "").strip()
+    if not cleaned:
+        if required:
+            return None, "Department is required."
+        return "", None
+    if not DEPARTMENT_PATTERN.fullmatch(cleaned):
+        return None, "Department must be 2-120 characters and use letters, numbers, spaces, dots, commas, ampersands, hyphens, slashes, or parentheses."
     return cleaned, None
 
 
@@ -357,7 +369,8 @@ def register():
     )
     course, course_error = clean_course(data.get("course"), required=False)
     semester, semester_error = clean_semester(data.get("semester"), required=False)
-    full_signup = bool(name or phone or confirm_password or roll_number or teacher_id_number or course or semester)
+    department, department_error = clean_department(data.get("department"), required=False)
+    full_signup = bool(name or phone or confirm_password or roll_number or teacher_id_number or course or semester or department)
 
     if not username or not email or not password:
         return jsonify({"error": "All fields are required"}), 400
@@ -390,6 +403,8 @@ def register():
         return jsonify({"error": course_error}), 400
     if semester_error:
         return jsonify({"error": semester_error}), 400
+    if department_error:
+        return jsonify({"error": department_error}), 400
 
     if full_signup:
         conflict = duplicate_user_field(
@@ -415,6 +430,7 @@ def register():
         teacher_id_number=teacher_id_number or None,
         course=course or None,
         semester=semester or None,
+        department=department or None,
         email_verified=False,
         auth_provider="password",
         role=role,
@@ -454,6 +470,7 @@ def register_start():
     )
     course, course_error = clean_course(data.get("course"), required=False)
     semester, semester_error = clean_semester(data.get("semester"), required=False)
+    department, department_error = clean_department(data.get("department"), required=False)
 
     if not all([name, username, phone, email, password, confirm_password]):
         return jsonify({"error": "All fields are required"}), 400
@@ -479,6 +496,8 @@ def register_start():
         return jsonify({"error": course_error}), 400
     if semester_error:
         return jsonify({"error": semester_error}), 400
+    if department_error:
+        return jsonify({"error": department_error}), 400
 
     conflict = duplicate_user_field(
         name, username, email, phone, roll_number, teacher_id_number
@@ -499,6 +518,7 @@ def register_start():
         "teacherIdNumber": teacher_id_number,
         "course": course,
         "semester": semester,
+        "department": department,
     }
     now = utc_now()
     PendingRegistration.query.filter(PendingRegistration.expires_at < now).delete()
@@ -575,6 +595,7 @@ def register_verify():
         teacher_id_number=payload.get("teacherIdNumber") or None,
         course=payload.get("course") or None,
         semester=payload.get("semester") or None,
+        department=payload.get("department") or None,
         email_verified=True,
         auth_provider="password",
         role=payload.get("role", "student"),
@@ -748,6 +769,12 @@ def me():
             if semester_error:
                 return jsonify({"error": semester_error}), 400
             updates["semester"] = semester or None
+
+        if "department" in data:
+            department, department_error = clean_department(data.get("department"), required=False)
+            if department_error:
+                return jsonify({"error": department_error}), 400
+            updates["department"] = department or None
 
         conflict = duplicate_user_field(
             user.full_name or user.username,
@@ -1549,6 +1576,7 @@ def user_column_statements(dialect_name):
         ("teacher_id_number", "ALTER TABLE users ADD COLUMN teacher_id_number VARCHAR(40)"),
         ("course", "ALTER TABLE users ADD COLUMN course VARCHAR(120)"),
         ("semester", "ALTER TABLE users ADD COLUMN semester VARCHAR(40)"),
+        ("department", "ALTER TABLE users ADD COLUMN department VARCHAR(120)"),
     ]
 
 

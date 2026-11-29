@@ -143,6 +143,7 @@ function makeDemoUser(profile, provider = 'password') {
     teacherIdNumber: role === 'teacher' ? (profile.teacherIdNumber || '') : '',
     course: profile.course || '',
     semester: profile.semester || '',
+    department: profile.department || '',
     initials: initialsFor(profile.name),
     passwordHash: profile.passwordHash,
     provider,
@@ -163,6 +164,7 @@ async function prepareRegistration(payload = {}) {
   const teacherIdNumber = String(payload.teacherIdNumber ?? payload.teacher_id_number ?? '').trim();
   const course = String(payload.course || '').trim();
   const semester = String(payload.semester || '').trim();
+  const department = String(payload.department || '').trim();
 
   if (!name || !username || !phone || !email || !password || !payload.confirmPassword) {
     throw new Error('Please complete every field.');
@@ -188,8 +190,11 @@ async function prepareRegistration(payload = {}) {
   if (semester && !/^[A-Za-z0-9][A-Za-z0-9 ._-]{0,39}$/.test(semester)) {
     throw new Error('Semester must be 1-40 characters and use letters, numbers, spaces, dots, hyphens, or underscores.');
   }
+  if (department && !/^[A-Za-z0-9][A-Za-z0-9 .,&()/-]{1,119}$/.test(department)) {
+    throw new Error('Department must be 2-120 characters and use letters, numbers, spaces, dots, commas, ampersands, hyphens, slashes, or parentheses.');
+  }
 
-  return { name, username, phone, email, password, passwordHash: await hashPassword(password), role, rollNumber, teacherIdNumber, course, semester };
+  return { name, username, phone, email, password, passwordHash: await hashPassword(password), role, rollNumber, teacherIdNumber, course, semester, department };
 }
 
 function assertNoDuplicateUser(profile) {
@@ -310,6 +315,13 @@ export const demoApi = {
         throw new Error('Semester must be 1-40 characters and use letters, numbers, spaces, dots, hyphens, or underscores.');
       }
       updates.semester = semester;
+    }
+    if ('department' in payload) {
+      const department = String(payload.department || '').trim();
+      if (department && !/^[A-Za-z0-9][A-Za-z0-9 .,&()/-]{1,119}$/.test(department)) {
+        throw new Error('Department must be 2-120 characters and use letters, numbers, spaces, dots, commas, ampersands, hyphens, slashes, or parentheses.');
+      }
+      updates.department = department;
     }
 
     const updated = { ...active, ...updates };

@@ -45,6 +45,7 @@ class User(UserMixin, db.Model):
     teacher_id_number = db.Column(db.String(40))
     course = db.Column(db.String(120))
     semester = db.Column(db.String(40))
+    department = db.Column(db.String(120))
     email_verified = db.Column(db.Boolean, default=False, nullable=False)
     auth_provider = db.Column(db.String(20), default="password", nullable=False)
     role = db.Column(db.String(20), default="student", nullable=False)
@@ -73,6 +74,7 @@ class User(UserMixin, db.Model):
             "teacherIdNumber": self.teacher_id_number or "",
             "course": self.course or "",
             "semester": self.semester or "",
+            "department": self.department or "",
             "initials": self.initials(),
             "emailVerified": bool(self.email_verified),
             "provider": self.auth_provider or "password",
