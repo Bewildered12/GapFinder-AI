@@ -51,7 +51,7 @@ function TopicRow({ node, depth = 0, expanded, toggle, statusFilter, query }) {
   const meta = STATUS_META[status];
   const isOpen = expanded[node.id] ?? depth < 2;
   const hasChildren = !!node.children?.length;
-  const matches = !statusFilter || status === statusFilter;
+  const matches = statusFilter === 'all' || status === statusFilter;
   const matchesName = (item) => (item.name || '').toLowerCase().includes(query.toLowerCase());
   const searchMatch = !query || matchesName(node)
     || node.children?.some(matchesName);
