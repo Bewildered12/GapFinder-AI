@@ -619,7 +619,8 @@ def upload_material():
         return jsonify({"error": "No file selected"}), 400
 
     if material_type not in MATERIAL_TYPES:
-        return jsonify({"error": "material_type must be syllabus, notes, or past_paper"}), 400
+        allowed = ", ".join(sorted(MATERIAL_TYPES))
+        return jsonify({"error": f"material_type must be one of: {allowed}"}), 400
 
     if not allowed_file(file.filename):
         return jsonify({"error": f"Allowed file types: {UPLOAD_FORMATS_LABEL}"}), 400

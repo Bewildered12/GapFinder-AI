@@ -1,6 +1,6 @@
 """Small explicit validators for client-controlled API input."""
 
-MATERIAL_TYPES = {"syllabus", "notes", "past_paper"}
+MATERIAL_TYPES = {"syllabus", "textbook", "notes", "past_paper"}
 ANSWER_CHOICES = {"A", "B", "C", "D"}
 MAX_QUERY_LENGTH = 1000
 

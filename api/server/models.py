@@ -130,7 +130,7 @@ class Material(db.Model):
     id = db.Column(db.Integer, primary_key=True)
     user_id = db.Column(db.Integer, db.ForeignKey("users.id"), nullable=False)
     filename = db.Column(db.String(255), nullable=False)
-    material_type = db.Column(db.String(50), nullable=False)  # syllabus, notes, past_paper
+    material_type = db.Column(db.String(50), nullable=False)  # syllabus, textbook, notes, past_paper
     content_text = db.Column(db.Text, nullable=False)
     uploaded_at = db.Column(db.DateTime, default=lambda: datetime.now(timezone.utc))
     chunk_count = db.Column(db.Integer, default=0)
