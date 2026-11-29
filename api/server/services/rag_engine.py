@@ -16,6 +16,7 @@ import re
 import json
 import hashlib
 import math
+import threading
 
 import numpy as np
 from sklearn.feature_extraction.text import TfidfVectorizer
@@ -62,6 +63,17 @@ IMAGE_SIGNATURES = {
 USE_DB_STORE = bool(os.environ.get("DATABASE_URL"))
 
 _genai_client = None
+_local_store_locks = {}
+_local_store_locks_guard = threading.Lock()
+
+
+def _local_store_lock(user_id: int):
+    with _local_store_locks_guard:
+        lock = _local_store_locks.get(user_id)
+        if lock is None:
+            lock = threading.Lock()
+            _local_store_locks[user_id] = lock
+        return lock
 
 
 def _local_store_path(user_id: int) -> str:
@@ -274,16 +286,18 @@ def store_chunks(user_id: int, chunks: list[dict], material_type: str = "notes")
     if USE_DB_STORE:
         return len(chunks)
 
-    existing = {item["id"]: item for item in _load_local_store(user_id)}
-    for chunk in chunks:
-        meta = chunk["metadata"].copy()
-        meta["material_type"] = material_type
-        existing[chunk["id"]] = {
-            "id": chunk["id"],
-            "text": chunk["text"],
-            "metadata": meta,
-        }
-    _save_local_store(user_id, list(existing.values()))
+    lock = _local_store_lock(user_id)
+    with lock:
+        existing = {item["id"]: item for item in _load_local_store(user_id)}
+        for chunk in chunks:
+            meta = chunk["metadata"].copy()
+            meta["material_type"] = material_type
+            existing[chunk["id"]] = {
+                "id": chunk["id"],
+                "text": chunk["text"],
+                "metadata": meta,
+            }
+        _save_local_store(user_id, list(existing.values()))
     return len(chunks)
 
 
@@ -350,9 +364,11 @@ def clear_user_data(user_id: int):
     """Delete all cached chunks for a user."""
     if USE_DB_STORE:
         return
-    path = _local_store_path(user_id)
-    if os.path.exists(path):
-        os.remove(path)
+    lock = _local_store_lock(user_id)
+    with lock:
+        path = _local_store_path(user_id)
+        if os.path.exists(path):
+            os.remove(path)
 
 
 # ---------------------------------------------------------------------------
