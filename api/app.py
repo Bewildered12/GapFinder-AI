@@ -7,12 +7,15 @@ gap analysis, revision plan, explain-topic, and progress.
 
 import os
 import json
+import re
 import secrets
 from datetime import datetime, timezone
 from functools import wraps
 
 from flask import Flask, request, jsonify, session
 from flask_cors import CORS
+from sqlalchemy import func
+from sqlalchemy.exc import IntegrityError
 from werkzeug.security import generate_password_hash, check_password_hash
 from werkzeug.utils import secure_filename
 from dotenv import load_dotenv
@@ -27,6 +30,9 @@ from server.services import rag_engine, quiz_engine, gap_analyzer
 # ---------------------------------------------------------------------------
 app = Flask(__name__)
 app.config["SECRET_KEY"] = os.environ.get("SECRET_KEY") or secrets.token_hex(32)
+app.config["SESSION_COOKIE_HTTPONLY"] = True
+app.config["SESSION_COOKIE_SAMESITE"] = "Lax"
+app.config["SESSION_COOKIE_SECURE"] = bool(os.environ.get("VERCEL"))
 
 _data_dir = "/tmp/gapfinder" if os.environ.get("VERCEL") else os.path.dirname(__file__)
 os.makedirs(_data_dir, exist_ok=True)
@@ -92,18 +98,36 @@ def current_user():
 # ---------------------------------------------------------------------------
 # Auth Routes
 # ---------------------------------------------------------------------------
+USERNAME_PATTERN = re.compile(r"^[A-Za-z0-9_.-]{3,30}$")
+EMAIL_PATTERN = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+
+
 @app.route("/api/auth/register", methods=["POST"])
 def register():
     data = request.get_json(silent=True) or {}
     username = data.get("username", "").strip()
-    email = data.get("email", "").strip()
+    email = data.get("email", "").strip().lower()
     password = data.get("password", "")
 
     if not username or not email or not password:
         return jsonify({"error": "All fields are required"}), 400
+    if not USERNAME_PATTERN.fullmatch(username):
+        return jsonify({
+            "error": "Username must be 3-30 characters and use only letters, numbers, dots, hyphens, or underscores."
+        }), 400
+    if not EMAIL_PATTERN.fullmatch(email):
+        return jsonify({"error": "Enter a valid email address."}), 400
+    if len(password) < 8:
+        return jsonify({"error": "Password must be at least 8 characters."}), 400
+    if len(password) > 128:
+        return jsonify({"error": "Password must be at most 128 characters."}), 400
 
-    if User.query.filter((User.username == username) | (User.email == email)).first():
-        return jsonify({"error": "Username or email already exists"}), 409
+    existing = User.query.filter(
+        (func.lower(User.username) == username.lower()) | (func.lower(User.email) == email)
+    ).first()
+    if existing:
+        field = "Username" if existing.username.lower() == username.lower() else "Email"
+        return jsonify({"error": f"{field} is already registered."}), 409
 
     user = User(
         username=username,
@@ -111,7 +135,11 @@ def register():
         password_hash=generate_password_hash(password),
     )
     db.session.add(user)
-    db.session.commit()
+    try:
+        db.session.commit()
+    except IntegrityError:
+        db.session.rollback()
+        return jsonify({"error": "Username or email is already registered."}), 409
 
     session["user_id"] = user.id
     return jsonify({"message": "Registered successfully", "user": user.to_dict()}), 201
@@ -120,12 +148,17 @@ def register():
 @app.route("/api/auth/login", methods=["POST"])
 def login():
     data = request.get_json(silent=True) or {}
-    username = data.get("username", "").strip()
+    identifier = data.get("username", "").strip().lower()
     password = data.get("password", "")
 
-    user = User.query.filter_by(username=username).first()
+    if not identifier or not password:
+        return jsonify({"error": "Username/email and password are required."}), 400
+
+    user = User.query.filter(
+        (func.lower(User.username) == identifier) | (func.lower(User.email) == identifier)
+    ).first()
     if not user or not check_password_hash(user.password_hash, password):
-        return jsonify({"error": "Invalid credentials"}), 401
+        return jsonify({"error": "Invalid username/email or password."}), 401
 
     session["user_id"] = user.id
     return jsonify({"message": "Logged in", "user": user.to_dict()})
@@ -658,19 +691,11 @@ def rag_info():
 
 
 # ---------------------------------------------------------------------------
-# DB Init & Demo Data
+# DB Init
 # ---------------------------------------------------------------------------
 def init_db():
     with app.app_context():
         db.create_all()
-        if os.environ.get("ENABLE_DEMO_USER", "true").strip().lower() in {"1", "true", "yes"}:
-            if not User.query.filter_by(username="demo").first():
-                db.session.add(User(
-                    username="demo",
-                    email="demo@gapfinder.ai",
-                    password_hash=generate_password_hash("demo123"),
-                ))
-                db.session.commit()
 
 
 # Serverless functions have no __main__ block, so initialise the hosted database

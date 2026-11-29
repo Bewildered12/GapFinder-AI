@@ -49,12 +49,6 @@ export default function LoginPage() {
     }
   };
 
-  const fillDemo = () => {
-    setUsername('demo');
-    setPassword('demo123');
-    setIsRegister(false);
-  };
-
   return (
     <div className="min-h-screen bg-slate-50 flex">
       {/* Left Panel — Branding */}
@@ -133,7 +127,10 @@ export default function LoginPage() {
                   value={username}
                   onChange={(e) => setUsername(e.target.value)}
                   required
-                  placeholder="e.g., demo"
+                  minLength={3}
+                  maxLength={30}
+                  autoComplete="username"
+                  placeholder="Username or email"
                 />
               </div>
 
@@ -146,6 +143,7 @@ export default function LoginPage() {
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
                     required
+                    autoComplete="email"
                     placeholder="you@example.com"
                   />
                 </div>
@@ -159,8 +157,14 @@ export default function LoginPage() {
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   required
+                  minLength={isRegister ? 8 : undefined}
+                  maxLength={128}
+                  autoComplete={isRegister ? 'new-password' : 'current-password'}
                   placeholder="••••••••"
                 />
+                {isRegister && (
+                  <p className="mt-1.5 text-xs text-slate-500">At least 8 characters.</p>
+                )}
               </div>
 
               <button type="submit" className="btn-primary w-full" disabled={loading}>
@@ -178,17 +182,6 @@ export default function LoginPage() {
               >
                 {isRegister ? 'Already have an account? Log in' : "Don't have an account? Sign up"}
               </button>
-
-              {!isRegister && (
-                <div>
-                  <button
-                    onClick={fillDemo}
-                    className="text-xs text-slate-500 hover:text-indigo-700 bg-slate-100 hover:bg-indigo-50 px-3.5 py-1.5 rounded-full transition-colors"
-                  >
-                    Use demo credentials (demo / demo123)
-                  </button>
-                </div>
-              )}
             </div>
           </div>
         </div>

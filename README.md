@@ -28,7 +28,7 @@ Upload material -> Build topic map -> Diagnostic quiz -> Gap report -> Revision 
 - **Personalized revision plan** based on gap priority and the learner's available days and hours.
 - **Explain Topic** chat that answers only from uploaded material, with source citations.
 - **Progress dashboard** with quiz score trends and per-topic improvement charts.
-- **Account system** with saved materials, quizzes, and plans; optional public demo account.
+- **Account system** with real sign-up/sign-in and saved materials, quizzes, and plans.
 - **Grounded generation**: the language model receives only retrieved chunks and is instructed to cite them.
 
 ## Screenshots
@@ -134,21 +134,9 @@ Set these environment variables on the Vercel project (Production, Preview, and 
 - `DATABASE_URL` — Postgres connection string from Neon, Supabase, or Vercel Marketplace
 - `SECRET_KEY` — a long random string (must stay stable across deployments)
 - `GEMINI_API_KEY` — Google Gemini API key
-- `CORS_ORIGINS` — your Vercel domain, e.g. `https://gapfinder-ai.vercel.app`
-- `ENABLE_DEMO_USER=false` — do not create the public demo account in production
+- `CORS_ORIGINS` — your Vercel domain, e.g. `https://gapfinder-ai-alpha.vercel.app`
 
 Deploy with `npx vercel --prod`, or connect the GitHub repository in the Vercel dashboard for automatic deploys on every push.
-
-### Demo account
-
-For local development, a public demo account is created on startup:
-
-```
-username: demo
-password: demo123
-```
-
-Set `ENABLE_DEMO_USER=false` in `.env` to disable this account in any shared or production deployment.
 
 ### Configuration
 
@@ -157,12 +145,11 @@ Set `ENABLE_DEMO_USER=false` in `.env` to disable this account in any shared or 
 | `GEMINI_API_KEY` | For AI features | Google Gemini API key. The local TF-IDF fallback handles retrieval without it, but generation needs it. |
 | `SECRET_KEY` | In production | Flask session signing key. Generate with `python -c "import secrets; print(secrets.token_hex(32))"`. |
 | `DATABASE_URL` | In production | Postgres connection URL. When set, accounts and materials are stored there instead of local SQLite. |
-| `ENABLE_DEMO_USER` | No | Creates the public demo account on startup. Defaults to `true`. |
 | `CORS_ORIGINS` | No | Comma-separated allowed origins for credentialed requests. Defaults to the local Vite dev server. |
 
 ## Usage
 
-1. Sign in with the demo account or register a new account.
+1. Create an account with **Sign up** (username, email, and a password of at least 8 characters), then sign in with your username or email.
 2. Upload a syllabus and select **Syllabus**; the topic map is generated automatically.
 3. Upload lecture notes and past papers for grounding and exam-frequency signals.
 4. Generate a diagnostic quiz and answer the questions.
