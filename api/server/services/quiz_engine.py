@@ -6,10 +6,13 @@ and evaluates student answers with explanations.
 """
 
 import json
+import logging
 import re
-import os
 
 from server.services.rag_engine import retrieve, _get_genai_client, GEMINI_MODEL
+
+logger = logging.getLogger(__name__)
+OPTION_LETTERS = ("A", "B", "C", "D")
 
 
 def generate_quiz(user_id: int, topics: list[str], num_questions: int = 10) -> list[dict]:
@@ -24,12 +27,27 @@ def generate_quiz(user_id: int, topics: list[str], num_questions: int = 10) -> l
     client = _get_genai_client()
 
     questions = []
-    questions_per_topic = max(1, num_questions // len(topics)) if topics else num_questions
+    if not topics:
+        return questions
 
-    for topic in topics:
+    # Spread the requested total across topics instead of asking the model for
+    # one question per topic (which produced more calls than questions asked
+    # for, and silently truncated the extras at the end).
+    per_topic, remainder = divmod(num_questions, len(topics))
+    requested = [per_topic + (1 if index < remainder else 0) for index in range(len(topics))]
+
+    for topic, target in zip(topics, requested):
+        if target < 1:
+            continue
+
         # STEP 1: RETRIEVAL — get source material for this topic
-        retrieved = retrieve(user_id, topic, n_results=4)
+        try:
+            retrieved = retrieve(user_id, topic, n_results=4)
+        except Exception:
+            logger.exception("Retrieval failed for topic %r", topic)
+            continue
         if not retrieved:
+            logger.info("No source chunks found for topic %r", topic)
             continue
 
         # Build context from retrieved chunks
@@ -44,7 +62,7 @@ def generate_quiz(user_id: int, topics: list[str], num_questions: int = 10) -> l
         context = "\n\n---\n\n".join(context_parts)
 
         # STEP 2: GENERATION — create questions from retrieved content only
-        prompt = f"""Based ONLY on the source material provided below, generate {questions_per_topic} multiple-choice questions about "{topic}".
+        prompt = f"""Based ONLY on the source material provided below, generate {target} multiple-choice questions about "{topic}".
 
 RULES:
 - Every question MUST be answerable from the source material only.
@@ -66,40 +84,71 @@ Return ONLY valid JSON, no markdown fences.
 {context}
 === END SOURCE MATERIAL ==="""
 
-        response = client.models.generate_content(
-            model=GEMINI_MODEL,
-            contents=prompt,
-        )
-        text = response.text.strip()
-
-        # Clean markdown fences
-        if text.startswith("```"):
-            text = re.sub(r"^```(?:json)?\s*", "", text)
-            text = re.sub(r"\s*```$", "", text)
-
         try:
+            response = client.models.generate_content(
+                model=GEMINI_MODEL,
+                contents=prompt,
+            )
+            text = (response.text or "").strip()
+
+            # Clean markdown fences
+            if text.startswith("```"):
+                text = re.sub(r"^```(?:json)?\s*", "", text)
+                text = re.sub(r"\s*```$", "", text)
+
             parsed = json.loads(text)
-            for q in parsed:
-                src_idx = q.get("source_index", 1)
-                if isinstance(src_idx, int) and 1 <= src_idx <= len(citations):
-                    citation = citations[src_idx - 1]
-                else:
-                    citation = citations[0] if citations else "Unknown source"
-
-                # Get the source chunk text for reference
-                source_chunk = retrieved[min(src_idx - 1, len(retrieved) - 1)]["text"] if retrieved else ""
-
-                questions.append({
-                    "topic": topic,
-                    "question_text": q["question"],
-                    "options": q["options"],
-                    "correct_answer": q["correct_answer"],
-                    "explanation": q.get("explanation", ""),
-                    "citation": citation,
-                    "source_chunk": source_chunk[:500],
-                })
-        except (json.JSONDecodeError, KeyError, TypeError):
+        except Exception:
+            logger.exception("Question generation failed for topic %r", topic)
             continue
+
+        if isinstance(parsed, dict):
+            parsed = parsed.get("questions", [])
+        if not isinstance(parsed, list):
+            continue
+
+        generated_for_topic = 0
+        for q in parsed:
+            if generated_for_topic >= target:
+                break
+            if not isinstance(q, dict) or not q.get("question"):
+                continue
+
+            raw_options = q.get("options")
+            if isinstance(raw_options, dict):
+                options = {
+                    letter: str(raw_options.get(letter, ""))
+                    for letter in OPTION_LETTERS
+                }
+            elif isinstance(raw_options, list):
+                options = {
+                    letter: str(raw_options[index]) if index < len(raw_options) else ""
+                    for index, letter in enumerate(OPTION_LETTERS)
+                }
+            else:
+                continue
+            if not all(options.values()):
+                continue
+
+            answer = str(q.get("correct_answer", "")).strip().upper()
+            if answer not in OPTION_LETTERS:
+                continue
+
+            src_idx = q.get("source_index", 1)
+            if not isinstance(src_idx, int) or not 1 <= src_idx <= len(citations):
+                src_idx = 1
+            citation = citations[src_idx - 1] if citations else "Unknown source"
+            source_chunk = retrieved[src_idx - 1]["text"]
+
+            questions.append({
+                "topic": topic,
+                "question_text": str(q["question"]),
+                "options": options,
+                "correct_answer": answer,
+                "explanation": str(q.get("explanation", "")),
+                "citation": citation,
+                "source_chunk": source_chunk[:500],
+            })
+            generated_for_topic += 1
 
     return questions[:num_questions]
 

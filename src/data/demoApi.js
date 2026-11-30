@@ -11,7 +11,7 @@ import {
   topicTree,
   trend,
   topicProgress,
-} from './demoData';
+} from './demoData.js';
 
 const STORAGE_KEY = 'gapfinder-demo-state-v1';
 const USER_KEY = 'gapfinder-demo-user-v1';

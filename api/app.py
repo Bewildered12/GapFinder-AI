@@ -1120,6 +1120,9 @@ def submit_quiz(attempt_id):
 
         results.append({
             "question_id": question.id,
+            "topic": question.topic,
+            "question_text": question.question_text,
+            "options": question.options,
             **eval_result,
         })
 

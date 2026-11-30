@@ -1,10 +1,10 @@
 import axios from 'axios';
-import { demoApi } from './data/demoApi';
+import { demoApi } from './data/demoApi.js';
 
 const DEMO_FLAG = 'gapfinder-demo-mode';
 
 const api = axios.create({
-  baseURL: import.meta.env.VITE_API_URL || '/api',
+  baseURL: import.meta.env?.VITE_API_URL || '/api',
   withCredentials: true,
   headers: { 'Content-Type': 'application/json' },
 });
@@ -175,23 +175,130 @@ export const getTopicMap = () => route(liveTopicMap, demoApi.getTopicMap);
 
 export const rebuildTopicMap = () => route(liveTopicMapRebuild, demoApi.rebuildTopicMap);
 
-export const generateQuiz = (numQuestions = 10) => route(
-  () => api.post('/quiz/generate', { num_questions: numQuestions }),
+// The live API stores questions as `question_text` + an A/B/C/D option map and
+// answers as letters, while the quiz UI (and demo adapter) uses `text`, an
+// option array and numeric indices. Normalise at the API boundary so pages
+// never have to branch on the data source.
+const OPTION_LETTERS = ['A', 'B', 'C', 'D'];
+
+const optionIndex = (value) => {
+  if (value === null || value === undefined || String(value).trim() === '') return -1;
+  const text = String(value).trim().toUpperCase();
+  if (/^[A-D]$/.test(text)) return text.charCodeAt(0) - 65;
+  const index = Number(text);
+  return Number.isInteger(index) && index >= 0 && index < OPTION_LETTERS.length ? index : -1;
+};
+
+const optionList = (options) => {
+  if (Array.isArray(options)) return options.map(String);
+  if (options && typeof options === 'object') {
+    return OPTION_LETTERS.map((letter) => options[letter]).filter((value) => value !== undefined && value !== null).map(String);
+  }
+  return [];
+};
+
+const normaliseLiveQuestion = (question) => {
+  const correctIndex = optionIndex(question.correct_answer);
+  const studentIndex = optionIndex(question.student_answer);
+  return {
+    ...question,
+    id: question.id,
+    topic: question.topic || '',
+    subtopic: question.subtopic || '',
+    type: 'mcq',
+    difficulty: question.difficulty || 'Medium',
+    text: question.question_text ?? question.text ?? '',
+    options: optionList(question.options),
+    correctIndex,
+    correctText: question.correctText ?? question.correct_answer,
+    student_answer: studentIndex >= 0 ? String(studentIndex) : question.student_answer ?? '',
+    is_correct: question.is_correct ?? false,
+    citation: question.citation || '',
+    explanation: question.explanation || '',
+    hint: question.hint || '',
+  };
+};
+
+export const normaliseLiveAttempt = (attempt) => {
+  if (!attempt) return attempt;
+  return {
+    ...attempt,
+    label: attempt.label || `Diagnostic ${attempt.id}`,
+    date: attempt.date || attempt.completed_at || attempt.started_at,
+    score: attempt.score ?? attempt.score_percent ?? 0,
+    correct: attempt.correct ?? attempt.correct_answers ?? 0,
+    total: attempt.total ?? attempt.total_questions ?? 0,
+    questions: (attempt.questions || []).map(normaliseLiveQuestion),
+  };
+};
+
+export const normaliseLiveResult = (result) => {
+  const correctIndex = optionIndex(result.correct_answer);
+  const studentIndex = optionIndex(result.student_answer);
+  return {
+    ...result,
+    topic: result.topic || '',
+    question_text: result.question_text ?? result.text ?? '',
+    options: optionList(result.options),
+    correct_answer: correctIndex >= 0 ? String(correctIndex) : result.correct_answer ?? '',
+    student_answer: studentIndex >= 0 ? String(studentIndex) : result.student_answer ?? '',
+    is_correct: !!result.is_correct,
+    citation: result.citation || '',
+    explanation: result.explanation || '',
+  };
+};
+
+const liveQuizResponse = (request) => request.then((res) => ({
+  ...res,
+  data: { ...res.data, attempt: normaliseLiveAttempt(res.data.attempt) },
+}));
+
+const liveSubmitQuiz = async (attemptId, answers) => {
+  // The UI records numeric option positions; the API validates A-D letters.
+  const detail = await api.get(`/quiz/${attemptId}`);
+  const questions = new Map(
+    (detail.data?.attempt?.questions || []).map((question) => [String(question.id), question]),
+  );
+  const payload = Object.entries(answers || {}).reduce((acc, [id, value]) => {
+    if (value === null || value === undefined || String(value).trim() === '') return acc;
+    const isChoice = Boolean(questions.get(String(id))?.options);
+    const index = isChoice ? optionIndex(value) : -1;
+    acc[id] = index >= 0 ? OPTION_LETTERS[index] : String(value);
+    return acc;
+  }, {});
+  const res = await api.post(`/quiz/${attemptId}/submit`, { answers: payload });
+  return {
+    ...res,
+    data: {
+      ...res.data,
+      results: (res.data.results || []).map(normaliseLiveResult),
+      attempt: normaliseLiveAttempt(res.data.attempt),
+    },
+  };
+};
+
+const liveQuizHistory = () => api.get('/quiz/history').then((res) => ({
+  ...res,
+  data: { ...res.data, attempts: (res.data.attempts || []).map(normaliseLiveAttempt) },
+}));
+
+export const generateQuiz = (numQuestions = 8) => route(
+  () => liveQuizResponse(api.post('/quiz/generate', { num_questions: numQuestions })),
   demoApi.generateQuiz,
   numQuestions,
 );
 
 export const submitQuiz = (attemptId, answers) => route(
-  () => api.post(`/quiz/${attemptId}/submit`, { answers }),
+  () => liveSubmitQuiz(attemptId, answers),
   demoApi.submitQuiz,
   attemptId,
   answers,
 );
 
-export const getQuizHistory = () => route(() => api.get('/quiz/history'), demoApi.getQuizHistory);
+export const getQuizHistory = () => route(liveQuizHistory, demoApi.getQuizHistory);
 
 export const getQuiz = (attemptId) => route(
-  () => api.get(`/quiz/${attemptId}`),
+  () => liveQuizResponse(api.get(`/quiz/${attemptId}`)),
   demoApi.getQuiz,
   attemptId,
 );

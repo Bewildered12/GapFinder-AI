@@ -22,7 +22,8 @@
     "build": "vite build",
     "preview": "vite preview",
     "test:api": "node scripts/run-pytest.mjs",
-    "check": "npm run test:api && npm run build"
+    "test:web": "node --test tests/*.mjs",
+    "check": "npm run test:api && npm run test:web && npm run build"
   },
   "dependencies": {
     "react": "^19.1.0",
