@@ -15,7 +15,7 @@
   "author": "Ramsharan Mahato",
   "license": "MIT",
   "engines": {
-    "node": ">=20"
+    "node": ">=20.19.0"
   },
   "scripts": {
     "dev": "vite",
@@ -35,8 +35,8 @@
     "axios": "^1.9.0"
   },
   "devDependencies": {
-    "@vitejs/plugin-react": "^4.5.2",
-    "vite": "^6.3.5",
+    "@vitejs/plugin-react": "^6.3.0",
+    "vite": "^8.4.0",
     "tailwindcss": "^4.1.8",
     "@tailwindcss/vite": "^4.1.8"
   }
