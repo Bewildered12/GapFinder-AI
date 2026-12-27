@@ -100,6 +100,13 @@ export default function RevisionPlanPage() {
                   <div>
                     <h2 className="text-sm font-bold text-ink">Your {plan.availableDays || days}-day study sprint</h2>
                     <p className="mt-1 max-w-xl text-xs leading-relaxed text-muted">{plan.summary}</p>
+                    {plan.source && (
+                      <p className="mt-1.5 text-[10px] text-slate-400">
+                        {plan.source === 'gemini' ? 'AI-assisted schedule' : 'Evidence-based schedule'} ·
+                        {' '}{plan.dailyMinutes || Math.round((plan.totalHours || days * hours) / (plan.availableDays || days) * 60)} min/day limit
+                        {plan.updatedAfterAttemptId ? ' · updated after latest diagnostic' : ''}
+                      </p>
+                    )}
                   </div>
                 </div>
                 <div className="flex shrink-0 gap-2">
@@ -153,6 +160,7 @@ export default function RevisionPlanPage() {
                               <div className="flex flex-wrap items-center gap-2">
                                 <p className={`text-[13px] font-semibold ${done ? 'text-slate-500 line-through' : 'text-ink'}`}>{session.topic}</p>
                                 <PriorityBadge priority={session.priority} />
+                                {session.type === 'reassessment' && <span className="gf-badge bg-indigo-50 text-indigo-700 ring-1 ring-indigo-200">Reassessment</span>}
                               </div>
                               <p className="mt-1 text-[11px] leading-relaxed text-muted">{session.activity}</p>
                             </div>
@@ -221,7 +229,7 @@ export default function RevisionPlanPage() {
                     <span className={`h-2 w-2 shrink-0 rounded-full ${item.status === 'weak' ? 'bg-red-500' : 'bg-amber-500'}`} />
                     <div className="min-w-0 flex-1">
                       <p className="truncate text-xs font-semibold text-ink">{item.topic}</p>
-                      <p className="text-[10px] text-slate-400">{item.examFrequency}× in exams · {item.scorePercent}% mastery</p>
+                      <p className="text-[10px] text-slate-400">{item.examFrequency}× in exams · {item.scorePercent}% mastery · {item.confidence || 'low'} confidence</p>
                     </div>
                     <span className="gf-mono text-xs font-bold" style={{ color: item.status === 'weak' ? '#EF4444' : '#F59E0B' }}>{item.priorityScore}</span>
                   </div>

@@ -2,7 +2,7 @@
 Quiz Engine for GapFinder AI.
 
 Generates diagnostic questions grounded in retrieved source material,
-and evaluates student answers with explanations.
+and evaluates student answers with explanations tied to that material.
 """
 
 import json
@@ -13,18 +13,145 @@ from server.services.rag_engine import retrieve, _get_genai_client, GEMINI_MODEL
 
 logger = logging.getLogger(__name__)
 OPTION_LETTERS = ("A", "B", "C", "D")
+MIN_QUESTION_LENGTH = 10
+MIN_EXPLANATION_LENGTH = 15
+STOPWORDS = {
+    "a", "an", "and", "are", "as", "at", "be", "by", "can", "does", "do",
+    "for", "from", "has", "have", "how", "in", "is", "it", "of", "on", "or",
+    "that", "the", "this", "to", "was", "were", "what", "which", "why",
+    "with", "you", "your", "text", "page", "section", "given",
+    "following", "statement", "answer", "option", "correct", "question",
+}
 
 
-def generate_quiz(user_id: int, topics: list[str], num_questions: int = 10) -> list[dict]:
+def _normalise_question_key(text):
+    """Canonical key used to detect duplicate questions."""
+    return re.sub(r"[^a-z0-9]+", " ", str(text or "").lower()).strip()
+
+
+def _content_tokens(text):
+    return {
+        token for token in re.findall(r"[a-z0-9]+", str(text or "").lower())
+        if len(token) >= 3 and token not in STOPWORDS
+    }
+
+
+def _is_grounded_text(text, source_chunk):
+    """Check that text shares substantive vocabulary with the cited source chunk.
+
+    Short source chunks require one shared content word; longer passages
+    require two, which filters out generic or fabricated explanations.
+    """
+    tokens = _content_tokens(text)
+    source_tokens = _content_tokens(source_chunk)
+    if not tokens or not source_tokens:
+        return False
+    threshold = 2 if len(source_tokens) >= 15 else 1
+    return len(tokens & source_tokens) >= threshold
+
+
+def _parse_source_index(value, max_index):
+    """Require an explicit, valid 1-based source index - never default to one."""
+    if isinstance(value, bool) or value is None:
+        return None
+    if isinstance(value, int):
+        index = value
+    elif isinstance(value, str) and re.fullmatch(r"\d+", value.strip()):
+        index = int(value.strip())
+    else:
+        return None
+    return index if 1 <= index <= max_index else None
+
+
+def _validate_generated_question(raw, citations, retrieved, seen_keys):
+    """Validate one generated question against structure, citations and source.
+
+    Returns (question_dict, None) on success or (None, rejection_reason).
+    """
+    if not isinstance(raw, dict):
+        return None, "question is not an object"
+
+    question_text = str(raw.get("question") or "").strip()
+    if len(question_text) < MIN_QUESTION_LENGTH:
+        return None, "question text is missing or too short"
+    key = _normalise_question_key(question_text)
+    if not key:
+        return None, "question text has no usable content"
+    if key in seen_keys:
+        return None, "duplicate question"
+
+    raw_options = raw.get("options")
+    if isinstance(raw_options, dict):
+        options = {letter: str(raw_options.get(letter, "")).strip() for letter in OPTION_LETTERS}
+        if set(raw_options) - set(OPTION_LETTERS):
+            return None, "unexpected option keys"
+    elif isinstance(raw_options, list) and len(raw_options) == len(OPTION_LETTERS):
+        options = {letter: str(raw_options[index]).strip() for index, letter in enumerate(OPTION_LETTERS)}
+    else:
+        return None, "options must be exactly four choices (A-D)"
+    if not all(options.values()):
+        return None, "one or more options are empty"
+    normalised_options = [_normalise_question_key(value) for value in options.values()]
+    if len(set(normalised_options)) != len(OPTION_LETTERS):
+        return None, "options are not distinct"
+
+    answer = str(raw.get("correct_answer", "")).strip().upper()
+    if answer not in OPTION_LETTERS:
+        return None, "invalid correct_answer"
+
+    # Reject missing or invalid source references instead of inventing a citation.
+    src_idx = _parse_source_index(raw.get("source_index"), len(citations))
+    if src_idx is None:
+        return None, "missing or invalid source_index"
+    meta = retrieved[src_idx - 1]["metadata"]
+    if not str(meta.get("filename") or "").strip():
+        return None, "source chunk is missing a filename"
+    citation = citations[src_idx - 1]
+    source_chunk = str(retrieved[src_idx - 1].get("text") or "").strip()
+    if not source_chunk or citation == "Unknown source":
+        return None, "source chunk has no traceable citation"
+
+    explanation = str(raw.get("explanation") or "").strip()
+    if len(explanation) < MIN_EXPLANATION_LENGTH or not _is_grounded_text(explanation, source_chunk):
+        return None, "explanation is not grounded in the cited source"
+    if not _is_grounded_text(question_text, source_chunk):
+        return None, "question is not grounded in the cited source"
+    correct_option = options[answer]
+    if len(_content_tokens(correct_option)) >= 2 and not _is_grounded_text(correct_option, source_chunk):
+        return None, "correct answer is not grounded in the cited source"
+
+    return {
+        "question_text": question_text,
+        "options": options,
+        "correct_answer": answer,
+        "explanation": explanation,
+        "citation": citation,
+        "source_chunk": source_chunk[:500],
+    }, None
+
+
+def generate_quiz(user_id: int, topics: list[str], num_questions: int = 10,
+                  previous_questions=None) -> list[dict]:
     """
     Generate a diagnostic quiz grounded in the student's uploaded material.
 
     Flow:
     1. RETRIEVAL: For each topic, retrieve relevant chunks from the source store.
     2. GENERATION: Use Gemini to create MCQ questions from ONLY the retrieved content.
-    3. Each question includes citation to source material.
+    3. VALIDATION: Reject malformed, duplicate, uncited or ungrounded questions.
+
+    `previous_questions` is an optional iterable of previously asked question
+    strings (or question dicts) used to avoid repeating questions across quizzes.
     """
     client = _get_genai_client()
+
+    seen_keys = set()
+    for existing in previous_questions or []:
+        if isinstance(existing, dict):
+            existing = existing.get("question_text") or existing.get("text") or ""
+        key = _normalise_question_key(existing)
+        if key:
+            seen_keys.add(key)
 
     questions = []
     if not topics:
@@ -40,7 +167,7 @@ def generate_quiz(user_id: int, topics: list[str], num_questions: int = 10) -> l
         if target < 1:
             continue
 
-        # STEP 1: RETRIEVAL — get source material for this topic
+        # STEP 1: RETRIEVAL - get source material for this topic
         try:
             retrieved = retrieve(user_id, topic, n_results=4)
         except Exception:
@@ -61,15 +188,17 @@ def generate_quiz(user_id: int, topics: list[str], num_questions: int = 10) -> l
 
         context = "\n\n---\n\n".join(context_parts)
 
-        # STEP 2: GENERATION — create questions from retrieved content only
+        # STEP 2: GENERATION - create questions from retrieved content only
         prompt = f"""Based ONLY on the source material provided below, generate {target} multiple-choice questions about "{topic}".
 
 RULES:
 - Every question MUST be answerable from the source material only.
-- Each question must have exactly 4 options labeled A, B, C, D.
+- Every question and explanation must use ideas and wording from its cited source.
+- Each question must have exactly 4 DIFFERENT options labeled A, B, C, D.
 - Include the correct answer letter.
-- Include a brief explanation of why the correct answer is right.
-- Include which Source number the question is based on.
+- Include a brief explanation of why the correct answer is right, using the cited source.
+- Include the exact Source number (1-based integer) the question is based on.
+- Do NOT invent citations, page numbers, or facts not present in the source material.
 
 Return a JSON array where each item has:
 - "question": the question text
@@ -107,47 +236,15 @@ Return ONLY valid JSON, no markdown fences.
             continue
 
         generated_for_topic = 0
-        for q in parsed:
+        for raw in parsed:
             if generated_for_topic >= target:
                 break
-            if not isinstance(q, dict) or not q.get("question"):
+            question, reason = _validate_generated_question(raw, citations, retrieved, seen_keys)
+            if question is None:
+                logger.info("Rejected generated question for %r: %s", topic, reason)
                 continue
-
-            raw_options = q.get("options")
-            if isinstance(raw_options, dict):
-                options = {
-                    letter: str(raw_options.get(letter, ""))
-                    for letter in OPTION_LETTERS
-                }
-            elif isinstance(raw_options, list):
-                options = {
-                    letter: str(raw_options[index]) if index < len(raw_options) else ""
-                    for index, letter in enumerate(OPTION_LETTERS)
-                }
-            else:
-                continue
-            if not all(options.values()):
-                continue
-
-            answer = str(q.get("correct_answer", "")).strip().upper()
-            if answer not in OPTION_LETTERS:
-                continue
-
-            src_idx = q.get("source_index", 1)
-            if not isinstance(src_idx, int) or not 1 <= src_idx <= len(citations):
-                src_idx = 1
-            citation = citations[src_idx - 1] if citations else "Unknown source"
-            source_chunk = retrieved[src_idx - 1]["text"]
-
-            questions.append({
-                "topic": topic,
-                "question_text": str(q["question"]),
-                "options": options,
-                "correct_answer": answer,
-                "explanation": str(q.get("explanation", "")),
-                "citation": citation,
-                "source_chunk": source_chunk[:500],
-            })
+            seen_keys.add(_normalise_question_key(question["question_text"]))
+            questions.append({"topic": topic, **question})
             generated_for_topic += 1
 
     return questions[:num_questions]
@@ -158,11 +255,9 @@ def evaluate_answer(question: dict, student_answer: str) -> dict:
     Evaluate a student's answer.
 
     Uses the pre-stored correct answer and explanation.
-    Optionally enriches with Gemini for deeper explanation.
     """
     is_correct = student_answer.upper().strip() == question.get("correct_answer", "").upper().strip()
 
-    # Build detailed explanation
     explanation = question.get("explanation", "")
     if not is_correct and explanation:
         explanation = f"The correct answer is {question['correct_answer']}. {explanation}"
@@ -177,12 +272,19 @@ def evaluate_answer(question: dict, student_answer: str) -> dict:
 
 
 def evaluate_answer_detailed(question_text: str, options: dict, correct_answer: str,
-                              student_answer: str, source_chunk: str, citation: str) -> dict:
+                              student_answer: str, source_chunk: str, citation: str,
+                              stored_explanation: str = "") -> dict:
     """
     Use Gemini to generate a detailed explanation of why the answer is right/wrong,
     grounded in the source material.
+
+    If the model response is not grounded in the provided source chunk, fall back
+    to the validated stored explanation or a direct source excerpt. Never invent
+    a citation.
     """
     client = _get_genai_client()
+    source_chunk = str(source_chunk or "").strip()
+    citation = str(citation or "").strip()
 
     is_correct = student_answer.upper().strip() == correct_answer.upper().strip()
 
@@ -199,16 +301,35 @@ Source Material (the question was based on this):
 Source: {citation}
 
 Give a clear, concise explanation (2-3 sentences) using ONLY the source material.
-Reference the source in your explanation."""
+Do not mention any page or document that is not listed in Source above."""
 
+    grounded = False
+    explanation = ""
     try:
         response = client.models.generate_content(
             model=GEMINI_MODEL,
             contents=prompt,
         )
-        explanation = response.text.strip()
+        candidate = (response.text or "").strip()
+        if candidate and _is_grounded_text(candidate, source_chunk):
+            explanation = candidate
+            grounded = True
     except Exception:
-        explanation = f"The correct answer is {correct_answer}." if not is_correct else "Correct!"
+        logger.exception("Detailed explanation generation failed")
+
+    if not grounded:
+        if stored_explanation and _is_grounded_text(stored_explanation, source_chunk):
+            explanation = stored_explanation
+            grounded = True
+        elif source_chunk:
+            excerpt = source_chunk[:240].strip()
+            explanation = f"According to the cited source: {excerpt}"
+            grounded = True
+        else:
+            explanation = f"The correct answer is {correct_answer}."
+
+    if not is_correct and not explanation.startswith(f"The correct answer is {correct_answer}"):
+        explanation = f"The correct answer is {correct_answer}. {explanation}"
 
     return {
         "is_correct": is_correct,
@@ -216,4 +337,5 @@ Reference the source in your explanation."""
         "student_answer": student_answer.upper().strip(),
         "explanation": explanation,
         "citation": citation,
+        "grounded": grounded,
     }

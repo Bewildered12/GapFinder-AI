@@ -1044,8 +1044,17 @@ def generate_quiz():
 
     topic_names = [t.topic_name for t in topics]
 
+    # Avoid repeating questions the student has already seen.
+    previous = [
+        row.question_text for row in QuizQuestion.query.join(
+            QuizAttempt, QuizQuestion.attempt_id == QuizAttempt.id
+        ).filter(QuizAttempt.user_id == user.id).order_by(QuizQuestion.id.desc()).limit(500).all()
+    ]
+
     # Generate questions
-    questions = quiz_engine.generate_quiz(user.id, topic_names, num_questions)
+    questions = quiz_engine.generate_quiz(
+        user.id, topic_names, num_questions, previous_questions=previous
+    )
 
     if not questions:
         return jsonify({"error": "Could not generate questions. Make sure you have uploaded study materials."}), 400
@@ -1094,11 +1103,13 @@ def submit_quiz(attempt_id):
         return jsonify({"error": "Answers must be a map of question IDs to A, B, C, or D"}), 400
 
     correct_count = 0
+    unanswered_count = 0
     results = []
 
     for question in attempt.questions:
         student_answer = answers.get(str(question.id), "")
         if not student_answer:
+            unanswered_count += 1
             continue
 
         # Evaluate
@@ -1109,6 +1120,7 @@ def submit_quiz(attempt_id):
             student_answer,
             question.source_chunk or "",
             question.citation or "",
+            stored_explanation=question.explanation or "",
         )
 
         question.student_answer = eval_result["student_answer"]
@@ -1131,8 +1143,12 @@ def submit_quiz(attempt_id):
     attempt.score_percent = (correct_count / attempt.total_questions * 100) if attempt.total_questions else 0
     attempt.completed_at = datetime.now(timezone.utc)
 
-    # Update topic scores
+    # Update topic scores using prior completed assessments
     _update_topic_scores(user.id, attempt)
+    db.session.flush()
+
+    # Keep the most recent revision plan aligned with the new diagnosis
+    _refresh_latest_revision_plan(user.id, attempt.id)
 
     db.session.commit()
 
@@ -1141,30 +1157,55 @@ def submit_quiz(attempt_id):
         "score": attempt.score_percent,
         "correct": correct_count,
         "total": attempt.total_questions,
+        "unanswered_count": unanswered_count,
         "results": results,
         "attempt": attempt.to_dict(),
     })
 
 
+def _prior_topic_history(user_id, exclude_attempt_id=None):
+    """Return TopicScore rows for a user grouped by topic for historical analysis."""
+    query = TopicScore.query.filter_by(user_id=user_id)
+    if exclude_attempt_id is not None:
+        query = query.filter(TopicScore.attempt_id != exclude_attempt_id)
+    rows = query.order_by(TopicScore.recorded_at.asc(), TopicScore.id.asc()).all()
+    history = defaultdict(list)
+    for row in rows:
+        history[row.topic].append(row.to_dict())
+    return history
+
+
 def _update_topic_scores(user_id, attempt):
-    """Update per-topic scores after quiz submission."""
-    from collections import defaultdict
-    topic_stats = defaultdict(lambda: {"total": 0, "correct": 0})
+    """Persist per-topic evidence (including unanswered questions and confidence)."""
+    topic_stats = defaultdict(lambda: {
+        "total": 0, "correct": 0, "wrong": 0, "unanswered": 0,
+        "wrong_questions": [],
+    })
 
     for q in attempt.questions:
-        if q.student_answer is not None:
-            topic_stats[q.topic]["total"] += 1
+        stats = topic_stats[q.topic]
+        stats["total"] += 1
+        if q.student_answer is not None and q.student_answer != "":
             if q.is_correct:
-                topic_stats[q.topic]["correct"] += 1
-
-    for topic, stats in topic_stats.items():
-        pct = (stats["correct"] / stats["total"] * 100) if stats["total"] else 0
-        if pct >= 75:
-            status = "strong"
-        elif pct >= 40:
-            status = "medium"
+                stats["correct"] += 1
+            else:
+                stats["wrong"] += 1
+                stats["wrong_questions"].append(q.question_text)
         else:
-            status = "weak"
+            stats["unanswered"] += 1
+
+    prior_history = _prior_topic_history(user_id, exclude_attempt_id=attempt.id)
+    for topic, stats in topic_stats.items():
+        classification = gap_analyzer.classify_topic_attempt(
+            topic,
+            stats,
+            prior_history.get(topic, []),
+            current_attempt_id=attempt.id,
+        )
+        answered = classification["answered"]
+        # Store the attempt's own accuracy so history can be re-weighted later
+        # without double-counting previous blended scores.
+        pct = (stats["correct"] / answered * 100) if answered else 0.0
 
         ts = TopicScore(
             user_id=user_id,
@@ -1172,10 +1213,71 @@ def _update_topic_scores(user_id, attempt):
             attempt_id=attempt.id,
             total_questions=stats["total"],
             correct=stats["correct"],
+            answered=answered,
+            unanswered=classification["unanswered"],
             score_percent=round(pct, 1),
-            status=status,
+            status=classification["status"],
+            confidence=classification["confidence"],
+            evidence_state=classification["evidence_state"],
         )
         db.session.add(ts)
+
+
+def _refresh_latest_revision_plan(user_id, attempt_id):
+    """Regenerate the saved revision plan after new quiz results, if one exists."""
+    rp = RevisionPlan.query.filter_by(user_id=user_id).order_by(
+        RevisionPlan.created_at.desc(), RevisionPlan.id.desc()
+    ).first()
+    if not rp:
+        return
+    try:
+        _, report = _current_gap_context(user_id)
+        plan = gap_analyzer.generate_revision_plan(
+            report, rp.available_days or 7, rp.hours_per_day or 2.0
+        )
+        plan["updated_after_attempt_id"] = attempt_id
+        valid, issues = gap_analyzer.validate_plan_schedule(
+            plan, rp.available_days or 7, rp.hours_per_day or 2.0,
+            allowed_topics={item["topic"] for item in report} or {"General review"},
+        )
+        if not valid:
+            plan = gap_analyzer.build_deterministic_plan(
+                report, rp.available_days or 7, rp.hours_per_day or 2.0
+            )
+            plan["updated_after_attempt_id"] = attempt_id
+            plan["validation"]["issues"] = issues
+        rp.plan = plan
+    except Exception:
+        app.logger.exception("Could not refresh revision plan after attempt %s", attempt_id)
+
+
+def _current_gap_context(user_id):
+    """Build the evidence-aware gap report from the latest attempt + history."""
+    attempt = QuizAttempt.query.filter_by(user_id=user_id).filter(
+        QuizAttempt.completed_at.isnot(None)
+    ).order_by(QuizAttempt.completed_at.desc(), QuizAttempt.id.desc()).first()
+    if not attempt:
+        return None, []
+
+    questions_data = [{
+        "topic": q.topic,
+        "is_correct": q.is_correct,
+        "question_text": q.question_text,
+    } for q in attempt.questions]
+
+    topics = TopicMap.query.filter_by(user_id=user_id, parent_topic=None).all()
+    topic_freq = {t.topic_name: t.exam_frequency for t in topics}
+    known_topics = [t.topic_name for t in topics]
+    history = _prior_topic_history(user_id, exclude_attempt_id=attempt.id)
+
+    report = gap_analyzer.analyze_gaps(
+        questions_data,
+        topic_freq,
+        topic_history=history,
+        known_topics=known_topics,
+        current_attempt_id=attempt.id,
+    )
+    return attempt, report
 
 
 @app.route("/api/quiz/history", methods=["GET"])
@@ -1203,29 +1305,9 @@ def get_quiz(attempt_id):
 @login_required
 def get_gap_report():
     user = current_user()
-
-    # Get latest completed attempt
-    attempt = QuizAttempt.query.filter_by(user_id=user.id).filter(
-        QuizAttempt.completed_at.isnot(None)
-    ).order_by(QuizAttempt.completed_at.desc()).first()
-
+    attempt, report = _current_gap_context(user.id)
     if not attempt:
         return jsonify({"error": "No completed quizzes yet. Take a quiz first."}), 400
-
-    # Build question data
-    questions_data = []
-    for q in attempt.questions:
-        questions_data.append({
-            "topic": q.topic,
-            "is_correct": q.is_correct,
-            "question_text": q.question_text,
-        })
-
-    # Get exam frequency
-    topics = TopicMap.query.filter_by(user_id=user.id, parent_topic=None).all()
-    topic_freq = {t.topic_name: t.exam_frequency for t in topics}
-
-    report = gap_analyzer.analyze_gaps(questions_data, topic_freq)
 
     return jsonify({"gap_report": report, "attempt_id": attempt.id})
 
@@ -1245,33 +1327,26 @@ def create_revision_plan():
             "error": "available_days must be 1-30 and hours_per_day must be 0.5-12"
         }), 400
 
-    # Get gap report
-    attempt = QuizAttempt.query.filter_by(user_id=user.id).filter(
-        QuizAttempt.completed_at.isnot(None)
-    ).order_by(QuizAttempt.completed_at.desc()).first()
-
+    attempt, gap_report = _current_gap_context(user.id)
     if not attempt:
         return jsonify({"error": "No completed quizzes. Take a quiz first."}), 400
 
-    questions_data = [{
-        "topic": q.topic,
-        "is_correct": q.is_correct,
-        "question_text": q.question_text,
-    } for q in attempt.questions]
-
-    topics = TopicMap.query.filter_by(user_id=user.id, parent_topic=None).all()
-    topic_freq = {t.topic_name: t.exam_frequency for t in topics}
-
-    gap_report = gap_analyzer.analyze_gaps(questions_data, topic_freq)
     plan = gap_analyzer.generate_revision_plan(gap_report, available_days, hours_per_day)
+    valid, issues = gap_analyzer.validate_plan_schedule(
+        plan, available_days, hours_per_day,
+        allowed_topics={item["topic"] for item in gap_report} or {"General review"},
+    )
+    if not valid:
+        plan = gap_analyzer.build_deterministic_plan(gap_report, available_days, hours_per_day)
+        plan["validation"]["issues"] = issues
 
     # Save plan
     rp = RevisionPlan(
         user_id=user.id,
-        plan_json=json.dumps(plan),
         available_days=available_days,
         hours_per_day=hours_per_day,
     )
+    rp.plan = plan
     db.session.add(rp)
     db.session.commit()
 
@@ -1282,7 +1357,9 @@ def create_revision_plan():
 @login_required
 def get_revision_plan():
     user = current_user()
-    rp = RevisionPlan.query.filter_by(user_id=user.id).order_by(RevisionPlan.created_at.desc()).first()
+    rp = RevisionPlan.query.filter_by(user_id=user.id).order_by(
+        RevisionPlan.created_at.desc(), RevisionPlan.id.desc()
+    ).first()
     if not rp:
         return jsonify({"error": "No revision plan yet. Generate one after taking a quiz."}), 400
     return jsonify({"plan": rp.plan, "plan_id": rp.id})
@@ -1337,9 +1414,20 @@ def explain_topic():
 @login_required
 def get_progress():
     user = current_user()
-    scores = TopicScore.query.filter_by(user_id=user.id).order_by(TopicScore.recorded_at).all()
+    scores = TopicScore.query.filter_by(user_id=user.id).order_by(
+        TopicScore.recorded_at, TopicScore.id
+    ).all()
     scores_data = [s.to_dict() for s in scores]
-    progress = gap_analyzer.get_progress_data(scores_data)
+    _, gap_report = _current_gap_context(user.id)
+    progress = gap_analyzer.get_progress_data(scores_data, current_gap_report=gap_report)
+
+    progress["masteredTopics"] = [
+        item["topic"] for item in gap_report if item["confident_mastery"]
+    ]
+    progress["needsRevision"] = [
+        item["topic"] for item in gap_report
+        if item["status"] in {"weak", "medium"} or item["evidence_state"] == "insufficient_evidence"
+    ]
 
     # Add attempt history
     attempts = QuizAttempt.query.filter_by(user_id=user.id).filter(
@@ -1548,6 +1636,10 @@ def rag_info():
                 "description": "Retrieval and generation are kept strictly separate. The LLM never queries the database directly — retrieved chunks are passed as text context.",
                 "flow": "Query → TF-IDF similarity search over stored material → Top-K chunks → Gemini (with chunks as context) → Response with citations",
             },
+            "validation": {
+                "description": "Generated questions and revision plans are validated against source evidence and constraints before they are saved. Invalid questions are rejected, and invalid or failed AI plans fall back to a deterministic evidence-based planner.",
+                "components": ["Explicit source_index requirement", "Citation derived only from retrieved chunk metadata", "Duplicate detection", "Source-grounded explanation check", "Exact daily time-budget validation", "Deterministic plan fallback"],
+            },
         }
     })
 
@@ -1593,10 +1685,42 @@ def ensure_user_columns():
                 connection.execute(text(statement))
 
 
+def topic_score_column_statements():
+    """Dialect-safe additive columns for diagnostic evidence on topic_scores."""
+    return [
+        ("answered", "ALTER TABLE topic_scores ADD COLUMN answered INTEGER"),
+        ("unanswered", "ALTER TABLE topic_scores ADD COLUMN unanswered INTEGER DEFAULT 0"),
+        ("confidence", "ALTER TABLE topic_scores ADD COLUMN confidence VARCHAR(20)"),
+        ("evidence_state", "ALTER TABLE topic_scores ADD COLUMN evidence_state VARCHAR(30)"),
+    ]
+
+
+def ensure_topic_score_columns():
+    """Add diagnostic evidence columns to existing topic_scores tables."""
+    inspector = inspect(db.engine)
+    if "topic_scores" not in inspector.get_table_names():
+        return
+    existing = {column["name"] for column in inspector.get_columns("topic_scores")}
+    added = set()
+    with db.engine.begin() as connection:
+        for name, statement in topic_score_column_statements():
+            if name not in existing:
+                connection.execute(text(statement))
+                added.add(name)
+    if "answered" in added:
+        # Legacy rows only recorded answered questions, so backfill them.
+        with db.engine.begin() as connection:
+            connection.execute(text(
+                "UPDATE topic_scores SET answered = total_questions "
+                "WHERE answered IS NULL AND total_questions IS NOT NULL"
+            ))
+
+
 def init_db():
     with app.app_context():
         db.create_all()
         ensure_user_columns()
+        ensure_topic_score_columns()
 
 
 # Serverless functions have no __main__ block, so initialise the hosted database

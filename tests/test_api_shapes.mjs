@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { normaliseLiveAttempt, normaliseLiveResult } from '../src/api.js';
+import { normaliseGapItem, normaliseLiveAttempt, normaliseLiveResult } from '../src/api.js';
 
 const liveAttempt = {
   id: 7,
@@ -54,4 +54,38 @@ test('live evaluation results use numeric option indices like the demo adapter',
   assert.equal(result.student_answer, '2');
   assert.deepEqual(result.options, ['Hadoop', 'Spark', 'Mahout', 'H2O']);
   assert.equal(result.is_correct, false);
+});
+
+test('live gap items normalise diagnostic evidence fields for the UI', () => {
+  const item = normaliseGapItem({
+    topic: 'Signals',
+    status: 'unassessed',
+    score_percent: 0,
+    priority_score: 18.5,
+    exam_frequency: 2,
+    questions_attempted: 3,
+    answered: 0,
+    unanswered: 3,
+    confidence: 'low',
+    evidence_state: 'unassessed',
+    confident_mastery: false,
+    assessed_in_latest_attempt: true,
+    weakness_guard_applied: false,
+    historical_score_percent: 25,
+  });
+
+  assert.equal(item.status, 'unassessed');
+  assert.equal(item.scorePercent, 0);
+  assert.equal(item.priorityScore, 18.5);
+  assert.equal(item.examFrequency, 2);
+  assert.equal(item.totalQuestions, 3);
+  assert.equal(item.questionsAttempted, 3);
+  assert.equal(item.unanswered, 3);
+  assert.equal(item.confidence, 'low');
+  assert.equal(item.evidenceState, 'unassessed');
+  assert.equal(item.confidentMastery, false);
+  assert.equal(item.assessedInLatestAttempt, true);
+  assert.equal(item.weaknessGuardApplied, false);
+  assert.equal(item.historicalScorePercent, 25);
+  assert.equal(item.importance, 'Medium');
 });

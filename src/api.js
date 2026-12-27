@@ -305,12 +305,27 @@ export const getQuiz = (attemptId) => route(
 
 // Live responses use snake_case for generated analytics; normalise them to the
 // camelCase shape used by the UI and by the demo adapter.
-const normaliseGapItem = (item) => ({
+export const normaliseGapItem = (item) => ({
   ...item,
   scorePercent: item.scorePercent ?? item.score_percent ?? 0,
   priorityScore: item.priorityScore ?? item.priority_score ?? 0,
   examFrequency: item.examFrequency ?? item.exam_frequency ?? 0,
+  totalQuestions: item.totalQuestions ?? item.total_questions ?? item.questions_attempted ?? 0,
+  questionsAttempted: item.questionsAttempted ?? item.questions_attempted ?? item.total_questions ?? 0,
+  currentScorePercent: item.currentScorePercent ?? item.current_score_percent ?? 0,
+  historicalScorePercent: item.historicalScorePercent ?? item.historical_score_percent ?? null,
+  assessmentAttempts: item.assessmentAttempts ?? item.assessment_attempts ?? 1,
+  confidence: item.confidence || 'low',
+  evidenceState: item.evidenceState ?? item.evidence_state ?? 'insufficient_evidence',
+  confidentMastery: item.confidentMastery ?? item.confident_mastery ?? false,
+  assessedInLatestAttempt: item.assessedInLatestAttempt ?? item.assessed_in_latest_attempt ?? true,
+  weaknessGuardApplied: item.weaknessGuardApplied ?? item.weakness_guard_applied ?? false,
   subject: item.subject || '',
+  accuracy: item.accuracy || [],
+  suggestedActions: item.suggestedActions || [],
+  wrongConcept: item.wrongConcept || '',
+  citation: item.citation || '',
+  importance: item.importance || (((item.examFrequency ?? item.exam_frequency ?? 0) >= 5) ? 'High' : 'Medium'),
 });
 
 const liveGapReport = () => api.get('/gap-report').then((res) => ({

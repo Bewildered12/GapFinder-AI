@@ -55,9 +55,9 @@ RAG grounding and diagnosis are core capabilities inside a broader study workspa
 - **Material upload** for PDF, DOCX, PPTX, TXT, MD, PNG, and JPG/JPEG files up to 10 MB, categorized as syllabus, notes, or past paper, with a post-upload analysis card showing pages, topics, and chunks.
 - **Automatic topic map** with subject → chapter → topic → subtopic hierarchy and mastery indicators.
 - **RAG-grounded answers** that retrieve relevant passages from uploaded material and show file/chapter/page citations, or a clear "not found" state.
-- **Grounded diagnostic quizzes** with mixed question types, explanations, and source citations.
-- **Gap report** that ranks topics by weakness and exam frequency, explains *why* each topic is at risk, and recommends the next action.
-- **Personalized revision plan** with day-by-day sessions, priority labels, and completion tracking.
+- **Grounded diagnostic quizzes** with four-option MCQs, source-backed explanations, strict citation validation, and duplicate detection; questions without valid source evidence are rejected rather than invented.
+- **Evidence-aware gap report** that ranks topics by weakness, exam frequency, and diagnostic confidence, explains *why* each topic is at risk, tracks attempted and unanswered questions separately, and distinguishes unassessed, low-evidence, and established weaknesses.
+- **Validated revision plan** with day-by-day revision and reassessment sessions, exact daily time limits, priority labels, completion tracking, and a deterministic fallback when AI planning is unavailable; saved plans update after new quiz results.
 - **Progress analytics** with interactive score trends, topic-level movement, and attempt history.
 - **Account system** with full profile sign-up, Google sign-in, saved materials, quizzes, and plans. Students sign up with a roll number and teachers with a staff ID; Settings lets you edit your name, username, mobile number, role-specific ID, class/course, and semester, and change your password after confirming the current one. Google accounts can add a mobile number later, and deletion has a 7-day grace period during which signing in restores the account.
 - **Demo workspace** with realistic ECE sample data for exploring every screen without setup.
@@ -98,6 +98,8 @@ flowchart LR
 ```
 
 Retrieval and generation are deliberately separated: the model never queries the database itself. Retrieved chunks are passed into the prompt as text, and the prompt forbids using outside knowledge. RAG is the grounding layer behind cited explanations and generated questions; the study workflow built on top of it is **diagnostic quiz → gap report → revision plan → progress analytics**.
+
+Diagnosis is evidence-based rather than a percentage quiz score. Gap analysis blends the latest attempt with recency-weighted history, reports confidence and attempted/unanswered counts, and prevents one good attempt from erasing an established weakness. Revision plans are validated against the exact daily time budget and refreshed after each quiz; invalid AI output or an AI outage falls back to a deterministic planner. See [docs/API.md](docs/API.md) for field-level details and schema compatibility.
 
 ## Technology stack
 

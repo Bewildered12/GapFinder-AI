@@ -14,6 +14,7 @@ export const STATUS_META = {
   medium: { label: 'Medium', color: '#F59E0B', bg: 'bg-amber-50', text: 'text-amber-700', ring: 'ring-amber-200', dot: 'bg-amber-500' },
   strong: { label: 'Strong', color: '#10B981', bg: 'bg-emerald-50', text: 'text-emerald-700', ring: 'ring-emerald-200', dot: 'bg-emerald-500' },
   unassessed: { label: 'Not assessed', color: '#94A3B8', bg: 'bg-slate-100', text: 'text-slate-600', ring: 'ring-slate-200', dot: 'bg-slate-400' },
+  insufficient_evidence: { label: 'Limited evidence', color: '#F59E0B', bg: 'bg-amber-50', text: 'text-amber-700', ring: 'ring-amber-200', dot: 'bg-amber-400' },
 };
 
 export const formatFileSize = (bytes = 0) => {

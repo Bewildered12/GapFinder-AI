@@ -47,12 +47,36 @@ Successful uploads also return an `analysis` object with `filename`, `fileSize` 
 
 | Method | Endpoint | Description |
 | --- | --- | --- |
-| `POST` | `/quiz/generate` | Generate a grounded quiz from the topic map |
+| `POST` | `/quiz/generate` | Generate a validated, grounded quiz from the topic map |
 | `GET` | `/quiz/<id>` | Get one attempt |
-| `POST` | `/quiz/<id>/submit` | Submit `{ "answers": { "question_id": "A" } }` |
+| `POST` | `/quiz/<id>/submit` | Submit `{ "answers": { "question_id": "A" } }`; omitted questions are recorded as unanswered |
 | `GET` | `/quiz/history` | List attempts |
-| `GET` | `/gap-report` | Latest gap analysis |
+| `GET` | `/gap-report` | Evidence-aware gap analysis from the latest attempt plus history |
 | `GET` | `/progress` | Score history and per-topic progress |
+
+### Diagnostic classification and evidence
+
+`GET /api/gap-report` keeps `gap_report` and `attempt_id`. Each topic item retains `topic`, `status` (`weak`, `medium`, `strong`, or `unassessed`), `score_percent`, `priority_score`, `exam_frequency`, and `reason`, and adds:
+
+| Field | Meaning |
+| --- | --- |
+| `questions_attempted` / `total_questions` | Questions presented for the topic in the latest attempt (also exposed as camelCase aliases) |
+| `answered`, `correct`, `wrong`, `unanswered` | Explicit answer counts; unanswered questions are neither correct nor silently treated as wrong |
+| `confidence` | `low`, `medium`, or `high`; high confidence requires at least 3 answered questions across at least 2 assessments with consistent results |
+| `evidence_state` | `unassessed`, `insufficient_evidence`, or `established` |
+| `confident_mastery` | True only for a `strong` topic with `high` confidence and established evidence — never from a single correct answer |
+| `current_score_percent`, `answered_score_percent`, `historical_score_percent` | Latest attempt accuracy (unanswered counted as not-correct), accuracy among answered questions, and recency-weighted prior accuracy |
+| `assessment_attempts`, `historical_questions`, `assessed_in_latest_attempt`, `weakness_guard_applied` | History and guard metadata explaining why a diagnosis may differ from the latest raw score |
+
+Mastery blends the latest attempt with recency-weighted history (30-day half-life, 0.1 minimum weight), so recent performance matters most without discarding useful history. An established weak topic (>= 3 prior answered questions below 40%) is capped after one unusually strong attempt and marked `weakness_guard_applied: true` until reassessment confirms improvement. Prioritization still favors weak, high-frequency topics with a small bonus for low-confidence gaps.
+
+`POST /api/quiz/<id>/submit` returns `unanswered_count` in addition to the existing fields and persists `answered`, `unanswered`, `confidence`, and `evidence_state` on each `TopicScore` row.
+
+`GET /api/progress` preserves the full `topic_progress` history (now with confidence and evidence fields) and adds `knowledgeScore`, `masteredTopics`, `needsRevision`, and `overall.current_unassessed`.
+
+### Grounded quiz validation
+
+`POST /api/quiz/generate` rejects questions that lack four distinct `A`–`D` options, a valid `correct_answer`, an explicit in-range `source_index`, a traceable citation from retrieved chunk metadata, or an explanation and question not grounded in the cited chunk. Duplicate questions (including questions already asked in earlier attempts) are skipped. Model-supplied citations are never trusted. If source evidence is insufficient, fewer questions are returned instead of inventing citations.
 
 ## Teacher class reports
 
@@ -74,7 +98,13 @@ The report keeps each member's most recent score per topic, then averages across
 | `GET` / `POST` | `/revision-plan` | Read or create a plan from `available_days` and `hours_per_day` |
 | `POST` | `/explain` | Answer `{ "query": "..." }` using uploaded material only |
 
+Revision plans return both the frontend shape (`days`, each with `date`, `focus`, and `sessions` containing `duration`, `activity`, capitalized `priority`, and `type`) and the legacy `daily_plan` alias (with `date_label` and `duration_minutes`). Sessions cover both revision and reassessment and are derived from the current gap analysis, prioritizing weak topics, exam frequency, and low confidence. Every day's sessions total exactly `hours_per_day * 60` minutes. AI-generated schedules are validated for day count, exact daily budget, known topics, valid priorities, and reassessment coverage before saving; any failure falls back to a deterministic evidence-based plan (`source: "deterministic"`, with `validation.reason`). Saved plans are refreshed automatically after a new quiz submission.
+
 Explain Topic returns the answer plus a `sources` array with filename, page, section, relevance, and a text preview.
+
+### Schema compatibility
+
+Existing databases are upgraded idempotently on startup (`init_db`). Four nullable columns are added to `topic_scores` (`answered`, `unanswered`, `confidence`, `evidence_state`), and legacy rows are backfilled with `answered = total_questions`. No tables are removed or replaced, and older clients continue to work with the preserved fields.
 
 Input bounds: `num_questions` 5–20, `available_days` 1–30, `hours_per_day` 0.5–12, answers must be `A`–`D`, and queries are capped at 1000 characters. Profile names are 2–120 characters, usernames are 3–30 characters using letters, numbers, dots, hyphens, or underscores, ID numbers are 2–40 characters using letters, numbers, spaces, slashes, dots, hyphens, or underscores, courses are 2–120 characters, semesters are 1–40 characters, and passwords are 8–128 characters. Phone numbers start with an optional `+` and a digit, followed by 6–20 digits, spaces, parentheses, or hyphens. Invalid values return `400`; duplicate usernames, mobile numbers, roll numbers, or teacher ID numbers return `409`.
 

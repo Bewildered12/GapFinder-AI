@@ -76,10 +76,18 @@ function GapCard({ item, rank, expanded, onToggle }) {
           <div className="flex flex-wrap items-center gap-2">
             <h3 className="text-sm font-bold text-ink sm:text-[15px]">{item.topic}</h3>
             <StatusBadge status={item.status} />
+            {item.evidenceState === 'insufficient_evidence' && <StatusBadge status="insufficient_evidence" />}
+            {item.confidentMastery && <span className="gf-badge bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200">Confirmed mastery</span>}
             {item.importance === 'High' && <span className="gf-badge bg-red-50 text-red-700 ring-1 ring-red-200">High exam importance</span>}
             <span className="text-[10px] font-medium text-slate-400">{item.subject}</span>
           </div>
           <p className="mt-1.5 text-xs leading-relaxed text-muted">{item.reason}</p>
+          <p className="mt-1 text-[10px] text-slate-400">
+            {item.questionsAttempted ?? item.totalQuestions ?? 0} question(s) attempted
+            {item.assessmentAttempts ? ` · ${item.assessmentAttempts} assessment(s)` : ''}
+            {item.unanswered ? ` · ${item.unanswered} unanswered` : ''}
+            {item.confidence ? ` · ${item.confidence} confidence` : ''}
+          </p>
         </div>
         <div className="flex w-full items-center gap-4 sm:w-auto sm:shrink-0">
           <div className="text-right">
@@ -216,8 +224,11 @@ export default function GapReportPage() {
         title="Knowledge gap report"
         subtitle={[
           latestAttempt?.date ? formatDate(latestAttempt.date, { year: undefined }) : null,
-          `${report.length} topics assessed`,
+          `${report.length} topics tracked`,
           subjectCount ? `across ${subjectCount} subject${subjectCount === 1 ? '' : 's'}` : null,
+          report.some((item) => item.evidenceState === 'insufficient_evidence' || item.status === 'unassessed')
+            ? `${report.filter((item) => item.evidenceState === 'insufficient_evidence' || item.status === 'unassessed').length} need more evidence`
+            : null,
         ].filter(Boolean).join(' · ')}
         actions={
           <>
@@ -446,7 +457,7 @@ export default function GapReportPage() {
 
       <div className="mt-5 flex items-start gap-3 rounded-xl border border-slate-200 bg-white p-4 text-[11px] leading-relaxed text-muted">
         <Info className="mt-0.5 h-4 w-4 shrink-0 text-indigo-500" />
-        <p><strong className="text-slate-700">How priority is calculated:</strong> priority = (100 − mastery) × 0.7 + capped exam-frequency contribution × 0.3. A weak topic that appears often in past papers is always studied first.</p>
+        <p><strong className="text-slate-700">How diagnosis works:</strong> mastery combines recent and historical assessments, with more weight on recent results. Weak, high-frequency and low-confidence topics rank first; unanswered questions are tracked separately and never counted as correct. A single correct answer or one unusually good attempt cannot confirm mastery on its own.</p>
       </div>
     </div>
   );

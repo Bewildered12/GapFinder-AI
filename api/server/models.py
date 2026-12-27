@@ -296,18 +296,32 @@ class TopicScore(db.Model):
     total_questions = db.Column(db.Integer, default=0)
     correct = db.Column(db.Integer, default=0)
     score_percent = db.Column(db.Float, default=0.0)
-    status = db.Column(db.String(20), default="weak")  # weak, medium, strong
+    status = db.Column(db.String(20), default="weak")  # weak, medium, strong, unassessed
     recorded_at = db.Column(db.DateTime, default=lambda: datetime.now(timezone.utc))
+    # Backward-compatible additive diagnostic evidence fields.
+    answered = db.Column(db.Integer, nullable=True)
+    unanswered = db.Column(db.Integer, nullable=True, default=0)
+    confidence = db.Column(db.String(20), nullable=True)  # low, medium, high
+    evidence_state = db.Column(db.String(30), nullable=True)  # unassessed, insufficient_evidence, established
 
     def to_dict(self):
+        total = self.total_questions or 0
+        answered = self.answered if self.answered is not None else total - (self.unanswered or 0)
         return {
             "id": self.id,
             "topic": self.topic,
             "attempt_id": self.attempt_id,
-            "total_questions": self.total_questions,
+            "total_questions": total,
+            "totalQuestions": total,
             "correct": self.correct,
+            "answered": answered,
+            "unanswered": self.unanswered if self.unanswered is not None else max(total - answered, 0),
             "score_percent": self.score_percent,
+            "scorePercent": self.score_percent,
             "status": self.status,
+            "confidence": self.confidence or "low",
+            "evidence_state": self.evidence_state or "insufficient_evidence",
+            "evidenceState": self.evidence_state or "insufficient_evidence",
             "recorded_at": self.recorded_at.isoformat() if self.recorded_at else None,
         }
 

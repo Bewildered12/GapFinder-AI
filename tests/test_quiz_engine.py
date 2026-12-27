@@ -11,9 +11,9 @@ def _chunk(text="Source text about the topic."):
     }
 
 
-def _question(letter="A", options=None):
+def _question(letter="A", options=None, question_text="What does the source say?"):
     return {
-        "question": "What does the source say?",
+        "question": question_text,
         "options": options or {"A": "Yes", "B": "No", "C": "Maybe", "D": "Unknown"},
         "correct_answer": letter,
         "explanation": "The source states it directly.",
@@ -21,7 +21,7 @@ def _question(letter="A", options=None):
     }
 
 
-def _stub_client(monkeypatch, replies):
+def _stub_client(monkeypatch, replies, retrieved=None):
     calls = []
 
     def generate_content(*, model, contents):
@@ -31,13 +31,31 @@ def _stub_client(monkeypatch, replies):
 
     client = SimpleNamespace(models=SimpleNamespace(generate_content=generate_content))
     monkeypatch.setattr(quiz_engine, "_get_genai_client", lambda: client)
-    monkeypatch.setattr(quiz_engine, "retrieve", lambda *args, **kwargs: [_chunk()])
+    monkeypatch.setattr(
+        quiz_engine, "retrieve",
+        lambda *args, **kwargs: retrieved if retrieved is not None else [_chunk()],
+    )
     return calls
 
 
 def test_generate_quiz_spreads_requested_count_across_topics(monkeypatch):
-    payload = json.dumps([_question("B"), _question("C")])
-    calls = _stub_client(monkeypatch, [payload])
+    counter = {"n": 0}
+
+    calls = []
+
+    def generate_content(*, model, contents):
+        calls.append(contents)
+        suffix = len(calls)
+        payload = [
+            _question("B", question_text=f"What does the source say first for call {suffix}?"),
+            _question("C", question_text=f"What does the source say second for call {suffix}?"),
+        ]
+        return SimpleNamespace(text=json.dumps(payload))
+
+    monkeypatch.setattr(quiz_engine, "_get_genai_client", lambda: SimpleNamespace(
+        models=SimpleNamespace(generate_content=generate_content)
+    ))
+    monkeypatch.setattr(quiz_engine, "retrieve", lambda *args, **kwargs: [_chunk()])
 
     questions = quiz_engine.generate_quiz(1, ["t1", "t2", "t3", "t4", "t5"], 8)
 
@@ -80,3 +98,124 @@ def test_generate_quiz_skips_topic_when_generation_raises(monkeypatch):
     monkeypatch.setattr(quiz_engine, "retrieve", lambda *args, **kwargs: [_chunk()])
 
     assert quiz_engine.generate_quiz(1, ["topic"], 5) == []
+
+
+def test_generate_quiz_rejects_missing_or_invalid_source_index(monkeypatch):
+    no_source = _question()
+    del no_source["source_index"]
+    out_of_range = {**_question(), "source_index": 9}
+    string_index = {**_question(question_text="Which source mentions the topic?"), "source_index": "1"}
+    _stub_client(monkeypatch, [json.dumps([no_source, out_of_range, string_index])])
+
+    questions = quiz_engine.generate_quiz(1, ["topic"], 5)
+
+    assert len(questions) == 1
+    assert questions[0]["citation"] == "notes.txt, Page 1, Section: Chapter 1"
+    assert "text about the topic" in questions[0]["source_chunk"]
+
+
+def test_generate_quiz_never_uses_model_supplied_citation(monkeypatch):
+    forged = {**_question(), "citation": "Invented Book, Page 999"}
+    _stub_client(monkeypatch, [json.dumps([forged])])
+
+    questions = quiz_engine.generate_quiz(1, ["topic"], 5)
+
+    assert len(questions) == 1
+    assert questions[0]["citation"] == "notes.txt, Page 1, Section: Chapter 1"
+    assert "Invented Book" not in questions[0]["citation"]
+
+
+def test_generate_quiz_rejects_duplicate_questions(monkeypatch):
+    first = _question(question_text="What does the source say about the topic?")
+    duplicate = {**first, "correct_answer": "D"}
+    _stub_client(monkeypatch, [json.dumps([first, duplicate])])
+
+    questions = quiz_engine.generate_quiz(1, ["topic"], 5)
+
+    assert len(questions) == 1
+
+
+def test_generate_quiz_uses_previous_questions_to_avoid_repeats(monkeypatch):
+    payload = json.dumps([_question()])
+    _stub_client(monkeypatch, [payload])
+
+    questions = quiz_engine.generate_quiz(
+        1, ["topic"], 5,
+        previous_questions=["What does the source say?"],
+    )
+
+    assert questions == []
+
+
+def test_generate_quiz_rejects_invalid_option_structures(monkeypatch):
+    bad_keys = {**_question(), "options": {"A": "One", "B": "Two", "C": "Three", "E": "Five"}}
+    empty_option = {**_question(), "options": {"A": "One", "B": "", "C": "Three", "D": "Four"}}
+    duplicate_option = {**_question(), "options": {"A": "One", "B": "One", "C": "Three", "D": "Four"}}
+    bad_answer = {**_question(), "correct_answer": "E"}
+    _stub_client(monkeypatch, [json.dumps([bad_keys, empty_option, duplicate_option, bad_answer])])
+
+    assert quiz_engine.generate_quiz(1, ["topic"], 5) == []
+
+
+def test_generate_quiz_rejects_explanations_not_grounded_in_source(monkeypatch):
+    source = (
+        "Photosynthesis converts sunlight into chemical energy inside chloroplasts. "
+        "Chlorophyll pigments absorb light during the light-dependent reactions. "
+        "Glucose is later assembled during the Calvin cycle in the stroma."
+    )
+    hallucinated = {
+        "question": "Where does photosynthesis assemble glucose?",
+        "options": {"A": "Stroma", "B": "Nucleus", "C": "Ribosome", "D": "Golgi"},
+        "correct_answer": "A",
+        "explanation": "The mitochondria synthesise glucose using nuclear DNA.",
+        "source_index": 1,
+    }
+    _stub_client(monkeypatch, [json.dumps([hallucinated])], retrieved=[_chunk(source)])
+
+    assert quiz_engine.generate_quiz(1, ["topic"], 5) == []
+
+
+def test_generate_quiz_uses_explicit_source_index_for_citation(monkeypatch):
+    chunks = [
+        _chunk("Photosynthesis converts sunlight into chemical energy."),
+        {
+            "text": "The Calvin cycle assembles glucose inside the stroma of chloroplasts.",
+            "metadata": {"filename": "chapter2.txt", "page": "7", "section": "Calvin"},
+        },
+    ]
+    question = {
+        "question": "Where is glucose assembled in the Calvin cycle?",
+        "options": {"A": "Stroma", "B": "Nucleus", "C": "Ribosome", "D": "Membrane"},
+        "correct_answer": "A",
+        "explanation": "The Calvin cycle assembles glucose inside the stroma.",
+        "source_index": 2,
+    }
+    _stub_client(monkeypatch, [json.dumps([question])], retrieved=chunks)
+
+    questions = quiz_engine.generate_quiz(1, ["topic"], 5)
+
+    assert len(questions) == 1
+    assert questions[0]["citation"] == "chapter2.txt, Page 7, Section: Calvin"
+    assert "Calvin cycle" in questions[0]["source_chunk"]
+
+
+def test_evaluate_answer_detailed_falls_back_to_grounded_explanation(monkeypatch):
+    def hallucinate(*, model, contents):
+        return SimpleNamespace(text="This is explained in chapter 99 of an unrelated textbook.")
+
+    monkeypatch.setattr(quiz_engine, "_get_genai_client", lambda: SimpleNamespace(
+        models=SimpleNamespace(generate_content=hallucinate)
+    ))
+    source = "Photorespiration occurs when RuBisCO binds oxygen instead of carbon dioxide."
+    result = quiz_engine.evaluate_answer_detailed(
+        "What does RuBisCO bind during photorespiration?",
+        {"A": "Oxygen", "B": "Nitrogen", "C": "Helium", "D": "Argon"},
+        "A", "C", source, "notes.txt, Page 3, Section: Plants",
+        stored_explanation="RuBisCO binds oxygen instead of carbon dioxide.",
+    )
+
+    assert result["is_correct"] is False
+    assert "RuBisCO binds oxygen" in result["explanation"]
+    assert "chapter 99" not in result["explanation"]
+    assert result["citation"] == "notes.txt, Page 3, Section: Plants"
+    assert result["grounded"] is True
