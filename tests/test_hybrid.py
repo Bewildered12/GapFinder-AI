@@ -8,7 +8,7 @@ import uuid
 from types import SimpleNamespace
 
 import pytest
-import httpx
+import httpx2 as httpx
 from sqlalchemy import create_engine, text
 from PIL import Image
 
