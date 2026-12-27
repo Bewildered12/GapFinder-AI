@@ -220,6 +220,15 @@ class MaterialAnalysis(db.Model):
         }
 
 
+class KnowledgeMap(db.Model):
+    """Owner-scoped derived data and durable corrections, separate from quiz history."""
+    __tablename__ = "knowledge_maps"
+    user_id = db.Column(db.Integer, db.ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    data = db.Column(db.JSON, nullable=False)
+    revision = db.Column(db.Integer, nullable=False, default=1)
+    __mapper_args__ = {"version_id_col": revision}
+
+
 class TopicMap(db.Model):
     __tablename__ = "topic_maps"
     id = db.Column(db.Integer, primary_key=True)

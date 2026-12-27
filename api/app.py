@@ -19,6 +19,7 @@ from flask_cors import CORS
 from sqlalchemy import func, inspect, or_, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm.attributes import flag_modified
+from sqlalchemy.orm.exc import StaleDataError
 from werkzeug.security import generate_password_hash, check_password_hash
 from dotenv import load_dotenv
 
@@ -30,6 +31,7 @@ from server.models import (
     Material,
     MaterialAnalysis,
     MaterialIndex,
+    KnowledgeMap,
     PendingRegistration,
     TopicMap,
     QuizAttempt,
@@ -39,7 +41,7 @@ from server.models import (
     Classroom,
     ClassMembership,
 )
-from server.services import rag_engine, quiz_engine, gap_analyzer, documents, hybrid
+from server.services import rag_engine, quiz_engine, gap_analyzer, documents, hybrid, knowledge
 from server.validation import (
     MATERIAL_TYPES,
     MAX_QUERY_LENGTH,
@@ -293,6 +295,7 @@ def delete_user_records(user_id):
     QuizAttempt.query.filter_by(user_id=user_id).delete(synchronize_session="fetch")
     RevisionPlan.query.filter_by(user_id=user_id).delete(synchronize_session="fetch")
     TopicMap.query.filter_by(user_id=user_id).delete(synchronize_session="fetch")
+    KnowledgeMap.query.filter_by(user_id=user_id).delete(synchronize_session="fetch")
     if material_ids:
         MaterialIndex.query.filter_by(user_id=user_id).delete(synchronize_session="fetch")
         MaterialAnalysis.query.filter(MaterialAnalysis.material_id.in_(material_ids)).delete(synchronize_session="fetch")
@@ -914,24 +917,23 @@ def upload_material():
             return jsonify(error="This document is already indexed.", status="duplicate"), 409
         return jsonify(error="Indexing failed. Retry the upload.", status="failed"), 500
 
-    # If syllabus, auto-build topic map
     topic_map_data = None
-    if material_type == "syllabus":
-        try:
-            topic_map_data = _build_topic_map(user.id, content_text, material.id)
-        except Exception:
-            db.session.rollback()
-            details["warnings"].append("Topic map unavailable. Retry Build topic map later.")
-            material.search_index.details = details
-    elif material_type == "past_paper":
-        # Update exam_frequency on existing parent topics
-        existing_topics = TopicMap.query.filter_by(user_id=user.id, parent_topic=None).all()
-        if existing_topics:
-            freq = rag_engine.count_exam_frequency(user.id, [t.topic_name for t in existing_topics])
-            for t in existing_topics:
-                if t.topic_name in freq:
-                    t.exam_frequency = freq[t.topic_name]
-            db.session.commit()
+    try:
+        snapshot = knowledge.refresh(owner)
+        record = snapshot.data["parsed"].get(str(material.id), {}) if snapshot else {}
+        if material_type == "syllabus":
+            topic_map_data = [t.to_dict() for t in TopicMap.query.filter_by(user_id=owner)]
+            if not record.get("nodes"):
+                details["warnings"].append("Topic map has no recognizable headings. Check syllabus formatting or OCR.")
+            elif record.get("offline"):
+                details["warnings"].append("Topic map used local heading extraction. Review the extracted topics.")
+        if record.get("questions") == []:
+            details["warnings"].append("No individual questions recognized. Check the paper's formatting or OCR.")
+    except Exception:
+        db.session.rollback()
+        details["warnings"].append("Topic map unavailable. Retry Build topic map later.")
+    material.search_index.details = details
+    flag_modified(material.search_index, "details")
 
     source_topics = TopicMap.query.filter_by(
         user_id=user.id, source_material_id=material.id
@@ -984,6 +986,7 @@ def reindex_material(material_id):
     material.search_index = index
     material.chunk_count = len(chunks)
     try:
+        knowledge.refresh(owner)
         db.session.commit()
     except IntegrityError:
         db.session.rollback()
@@ -1002,6 +1005,8 @@ def delete_material(material_id):
     MaterialAnalysis.query.filter_by(material_id=material.id).delete()
     TopicMap.query.filter_by(user_id=user.id, source_material_id=material.id).update({"source_material_id": None})
     db.session.delete(material)
+    db.session.flush()
+    knowledge.refresh(user.id)
     db.session.commit()
     # Invalidate pre-upgrade JSON caches. Flask reads all other documents from SQL.
     if not _database_url:
@@ -1012,58 +1017,39 @@ def delete_material(material_id):
 # ---------------------------------------------------------------------------
 # Topic Map
 # ---------------------------------------------------------------------------
-def _build_topic_map(user_id, syllabus_text, material_id):
-    """Build topic map from syllabus and store in DB."""
-    topics = rag_engine.generate_topic_map(user_id, syllabus_text)
-    if not isinstance(topics, list) or not topics:
-        raise ValueError("No topics available")
-    TopicMap.query.filter_by(user_id=user_id).delete()
-    result = []
-
-    for t in topics:
-        topic_name = t.get("topic", "Unknown")
-        # Main topic
-        tm = TopicMap(
-            user_id=user_id,
-            topic_name=topic_name,
-            parent_topic=None,
-            description=t.get("description", ""),
-            source_material_id=material_id,
-        )
-        db.session.add(tm)
-        result.append(tm)
-
-        # Subtopics
-        for sub in t.get("subtopics", []):
-            stm = TopicMap(
-                user_id=user_id,
-                topic_name=sub,
-                parent_topic=topic_name,
-                description="",
-                source_material_id=material_id,
-            )
-            db.session.add(stm)
-            result.append(stm)
-
-    db.session.commit()
-
-    # Count exam frequency if past papers exist
-    topic_names = [t.topic_name for t in result if t.parent_topic is None]
-    freq = rag_engine.count_exam_frequency(user_id, topic_names)
-    for t in result:
-        if t.topic_name in freq:
-            t.exam_frequency = freq[t.topic_name]
-    db.session.commit()
-
-    return [t.to_dict() for t in result]
+def _topic_response(owner, **extra):
+    topics = TopicMap.query.filter_by(user_id=owner).all()
+    snapshot = db.session.get(KnowledgeMap, owner)
+    report = _current_gap_context(owner)[1] if snapshot else []
+    return jsonify(topics=[t.to_dict() for t in topics], **knowledge.view(snapshot, report), **extra)
 
 
 @app.route("/api/topic-map", methods=["GET"])
 @login_required
 def get_topic_map():
-    user = current_user()
-    topics = TopicMap.query.filter_by(user_id=user.id).all()
-    return jsonify({"topics": [t.to_dict() for t in topics]})
+    return _topic_response(current_user().id)
+
+
+@app.route("/api/topic-map", methods=["PATCH"])
+@login_required
+def correct_topic_map():
+    owner = current_user().id
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict) or not data:
+        return jsonify(error="Provide a correction"), 400
+    snapshot = db.session.get(KnowledgeMap, owner)
+    if not snapshot or data.get("revision") != snapshot.revision:
+        return jsonify(error="The map changed. Reload and try again."), 409
+    try:
+        knowledge.refresh(owner, correction=data)
+        db.session.commit()
+    except ValueError as exc:
+        db.session.rollback()
+        return jsonify(error=str(exc)), 400
+    except StaleDataError:
+        db.session.rollback()
+        return jsonify(error="The map changed. Reload and try again."), 409
+    return _topic_response(owner)
 
 
 @app.route("/api/topic-map/rebuild", methods=["POST"])
@@ -1075,15 +1061,18 @@ def rebuild_topic_map():
         return jsonify({"error": "No syllabus uploaded. Please upload a syllabus first."}), 400
 
     try:
-        result = _build_topic_map(user.id, syllabus.content_text, syllabus.id)
+        snapshot = knowledge.refresh(user.id, rebuild=True)
+    except ValueError:
+        db.session.rollback()
+        return jsonify(error="Check the syllabus headings and source text before rebuilding."), 422
     except Exception:
         db.session.rollback()
         return jsonify(error="Topic map unavailable. Check Gemini configuration and retry."), 503
-    analysis = MaterialAnalysis.query.filter_by(material_id=syllabus.id).first()
-    if analysis:
-        analysis.topics_detected = len(result)
-        db.session.commit()
-    return jsonify({"message": "Topic map rebuilt", "topics": result})
+    for mid, record in snapshot.data["parsed"].items():
+        if "nodes" in record:
+            MaterialAnalysis.query.filter_by(material_id=int(mid)).update({"topics_detected": len(record["nodes"])})
+    db.session.commit()
+    return _topic_response(user.id, message="Topic map rebuilt")
 
 
 # ---------------------------------------------------------------------------

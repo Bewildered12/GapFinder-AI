@@ -1,7 +1,18 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { formatSource, normaliseGapItem, normaliseLiveAttempt, normaliseLiveResult } from '../src/api.js';
+import { formatSource, knowledgeTree, normaliseGapItem, normaliseLiveAttempt, normaliseLiveResult } from '../src/api.js';
+
+test('stable parent IDs keep same-name topics in separate branches', () => {
+  const tree = knowledgeTree({ hierarchy: [
+    { id: 'a', kind: 'module', name: 'A' }, { id: 'b', kind: 'module', name: 'B' },
+    { id: 'x', parent: 'a', name: 'Theory', kind: 'topic' },
+    { id: 'y', parent: 'b', name: 'Theory', kind: 'topic' },
+    { id: 'z', parent: 'y', name: 'Energy', kind: 'concept', count: 3 },
+  ] });
+  assert.equal(tree[0].children[0].children[0].children.length, 0);
+  assert.equal(tree[0].children[1].children[0].children[0].count, 3);
+});
 
 test('source labels support live and demo metadata without invented pages', () => {
   assert.equal(formatSource({ filename: 'notes.md', page: null }), 'notes.md');

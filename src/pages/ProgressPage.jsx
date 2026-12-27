@@ -29,7 +29,8 @@ import {
   XAxis,
   YAxis,
 } from 'recharts';
-import { getProgress } from '../api';
+import { getProgress, getTopicMap, isDemoMode } from '../api';
+import ExamHistory from '../components/ExamHistory';
 import {
   Card,
   EmptyState,
@@ -62,9 +63,11 @@ const ChartTooltip = ({ active, payload, label }) => {
 
 export default function ProgressPage() {
   const [progress, setProgress] = useState(null);
+  const [history, setHistory] = useState(null);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
+    if (!isDemoMode()) getTopicMap().then((res) => setHistory(res.data)).catch(() => setHistory(null));
     getProgress()
       .then((res) => setProgress(res.data.progress))
       .catch(() => setProgress(null))
@@ -296,6 +299,7 @@ export default function ProgressPage() {
         </div>
       </Card>
 
+      {!!history?.questions?.length && <ExamHistory data={history} />}
       <div className="mt-5 flex items-start gap-3 rounded-xl border border-indigo-200 bg-gradient-to-br from-indigo-50 to-white p-4">
         <Sparkles className="mt-0.5 h-4 w-4 shrink-0 text-indigo-600" />
         <div>
