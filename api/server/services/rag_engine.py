@@ -370,44 +370,12 @@ Always cite your sources using the [Source N] labels.
     return answer
 
 
-def generate_topic_map(user_id: int, syllabus_text: str) -> list[dict]:
-    """Use Gemini to parse syllabus text into structured topics."""
-    client = _get_genai_client()
-
-    prompt = f"""Analyze this syllabus and extract a structured topic map.
-Return a JSON array where each item has:
-- "topic": main topic name
-- "subtopics": array of subtopic strings
-- "description": brief description of what this topic covers
-
-ONLY extract topics that are explicitly mentioned in the syllabus below.
-Return ONLY valid JSON, no markdown fences or extra text.
-
-SYLLABUS:
-{json.dumps(syllabus_text, ensure_ascii=False)}"""
-
-    response = client.models.generate_content(
-        model=GEMINI_MODEL,
-        contents=prompt,
-    )
-    text = response.text.strip()
-
-    if text.startswith("```"):
-        text = re.sub(r"^```(?:json)?\s*", "", text)
-        text = re.sub(r"\s*```$", "", text)
-
-    try:
-        return json.loads(text)
-    except json.JSONDecodeError:
-        raise ValueError("Could not parse syllabus") from None
-
-
 def count_exam_frequency(user_id: int, topics: list[str]) -> dict[str, int]:
-    """Count how often each topic appears in past paper chunks."""
-    freq = {}
-    items = (_db_items(user_id, "past_paper") if has_app_context() or USE_DB_STORE else
-             [c for c in _load_local_store(user_id) if c["metadata"]["material_type"] == "past_paper"])
-    for topic in topics:
-        results = _tfidf_rank(items, topic, 10)
-        freq[topic] = sum(1 for r in results if r["relevance_score"] > 0.3)
+    """Compatibility lookup: never substitute matching chunks for exam questions."""
+    from server.models import TopicMap
+
+    freq = dict.fromkeys(topics, 0)
+    for row in TopicMap.query.filter_by(user_id=user_id, parent_topic=None):
+        if row.topic_name in freq:
+            freq[row.topic_name] = row.exam_frequency
     return freq

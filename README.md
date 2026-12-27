@@ -53,7 +53,8 @@ Upload material -> Topic map -> Grounded explanations -> Diagnostic quiz -> Gap 
 RAG grounding and diagnosis are core capabilities inside a broader study workspace, with a teacher view built on the same diagnostic results.
 
 - **Material upload** for PDF, DOCX, PPTX, TXT, MD, PNG, and JPG/JPEG files up to 10 MB, categorized as syllabus, notes, or past paper, with a post-upload analysis card showing pages, topics, and chunks.
-- **Automatic topic map** with subject → chapter → topic → subtopic hierarchy and mastery indicators.
+- **Syllabus explorer** with optional subject → module → chapter → topic → subtopic → concept levels, source references, explicit prerequisites, study coverage and manual corrections.
+- **Past papers** in Topic map and Progress: browse questions, review mappings, compare repeated questions and inspect historical module, marks, section and year distributions.
 - **RAG-grounded answers** that retrieve relevant passages from uploaded material and show file/chapter/page citations, or a clear "not found" state.
 - **Grounded diagnostic quizzes** with four-option MCQs, source-backed explanations, strict citation validation, and duplicate detection; questions without valid source evidence are rejected rather than invented.
 - **Evidence-aware gap report** that ranks topics by weakness, exam frequency, and diagnostic confidence, explains *why* each topic is at risk, tracks attempted and unanswered questions separately, and distinguishes unassessed, low-evidence, and established weaknesses.
@@ -100,6 +101,16 @@ flowchart LR
 Retrieval and generation are deliberately separated: the model never queries the database itself. Retrieved chunks are passed into the prompt as text, and the prompt forbids using outside knowledge. RAG is the grounding layer behind cited explanations and generated questions; the study workflow built on top of it is **diagnostic quiz → gap report → revision plan → progress analytics**.
 
 Diagnosis is evidence-based rather than a percentage quiz score. Gap analysis blends the latest attempt with recency-weighted history, reports confidence and attempted/unanswered counts, and prevents one good attempt from erasing an established weakness. Revision plans are validated against the exact daily time budget and refreshed after each quiz; invalid AI output or an AI outage falls back to a deterministic planner. See [docs/API.md](docs/API.md) for field-level details and schema compatibility.
+
+### Knowledge mapping and examination history
+
+Upload syllabi, notes, textbooks and question papers under their respective categories. Open **Topic map → Sources & edit** to review a label, move it under a different parent or merge a duplicate. **Past papers → Correct mapping** supports multiple topics or an empty selection. A concept with no supporting notes is missing study material, not necessarily a knowledge gap. Diagnostic status still comes from completed quizzes.
+
+`syllabus.py` processes the complete extracted text in batches. It reads structured labels, lists and Markdown headings locally and accepts only source spans from Gemini. Normalized paths identify nodes independently of database row numbers. `exams.py` parses paper headers, question numbers and parts from the original extracted page sequence, avoiding duplicate counts from overlapping search windows. `knowledge.py` combines those records with indexed notes and textbooks, then refreshes the flat diagnostic topic view. The UI distinguishes historical evidence from predictions.
+
+Startup creates an additive `knowledge_maps` table with a versioned JSON snapshot per user. It stores extracted records, cached phrase vectors, source links, corrections and calculated statistics. Existing databases keep their topic and quiz rows. Use **Rebuild map** once for pre-existing syllabi and papers. No additional infrastructure, keys or packages are required. With Gemini configured, batches of syllabus lines and new labels/question text are sent to the provider. Without it, heading rules and normalized phrase matches still work.
+
+Review ambiguous matches and OCR output before relying on statistics. Nonstandard layouts, tables, handwritten marks, unlabeled lists and multipart questions can be missed or misclassified. Semantic similarity is not proof of equivalence. Per-user snapshots and pairwise comparisons are intended for course-sized collections. See [API details](docs/API.md) for counting rules.
 
 ### Retrieval and deployment
 

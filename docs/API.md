@@ -38,9 +38,28 @@ Google sign-in requires `GOOGLE_CLIENT_ID` on the API and `VITE_GOOGLE_CLIENT_ID
 | `POST` | `/materials/<id>/reindex` | Retry semantic indexing or index pre-upgrade extracted text; returns `{ "material": ... }` |
 | `DELETE` | `/materials/<id>` | Delete one upload |
 | `GET` | `/topic-map` | Get topics and subtopics |
+| `PATCH` | `/topic-map` | Correct an owned node or past-paper mapping using the current `revision` |
 | `POST` | `/topic-map/rebuild` | Rebuild the map from the uploaded syllabus |
 
-Uploading a syllabus builds the topic map automatically. Uploading a past paper refreshes exam-frequency weights.
+Uploading a syllabus builds the map automatically. Upload, reindex and deletion refresh material coverage and individual question counts. Use rebuild to analyze existing documents after upgrading.
+
+### Knowledge and past papers
+
+The map response retains `topics` (flat diagnostic rows). After processing, it also includes `revision`, `hierarchy`, `questions`, `sections`, `repeats` and `unparsed_papers`. Startup uses `create_all()` to add `knowledge_maps` with a user primary key, JSON data and optimistic revision counter. The snapshot is removed during account purge. No client can specify a different owner.
+
+- Hierarchy nodes carry `id`, `parent`, `kind`, `name`, `aliases`, `sources` and resolved `prerequisites`. Levels can be omitted. IDs derive from normalized extracted paths and survive display-name edits. Explicit `Requires:` or `Prerequisites:` lines resolve only unambiguous names. Priority annotations such as `(core)` and `[required]` identify important topics without making exam predictions.
+- `passages` lists distinct matching note/textbook passages including descendant support. `material_status` is `missing` (0), `limited` (1) or `available` (2+). `attempts`, `status` and `mastery` use diagnostic evidence separately. `mastery` is null for unassessed items.
+- `questions` include original `text`, shared `stem`, `number`, `part`, `marks`, `subject`, `year`, `exam_type`, `section`, `type`, `source` and `mappings`. Absent metadata is null. OCR comes from ingestion. Matching uses normalized phrases or compatible embedding cosine ≥0.80 within 0.06 of the best match. Ambiguous homonyms and weak candidates remain unmapped. `confidence` is a similarity score, not a calibrated probability; manual selections have null confidence.
+- Identical normalized wording in the same year, subject, exam type, section, number and part counts once (`copies` retains other references). Without a year, deduplication is per document. Different years remain separate. `repeats` distinguishes exact, near-text (≥0.85 sequence similarity) and possible paraphrases (≥0.93 vector similarity). Comparisons never collapse distinct year occurrences.
+- `count`, `years`, `numerical`, `theoretical`, `marks` and `known_marks` summarize each node. A question counts once per ancestor. Known marks are split across the most specific mapped targets and rolled up. Section totals include unmapped questions. Unknown marks are not estimated; a null total means no known marks. Do not sum parent and child totals together.
+
+Send one correction per `PATCH`, substituting IDs and revision from the latest response:
+
+```json
+{"revision": 3, "id": "node-id", "name": "Corrected label", "kind": "topic", "parent": "chapter-id"}
+```
+
+For a same-level merge use `{"revision":3,"id":"duplicate-id","merge":"target-id"}`. For a question use `{"revision":3,"id":"question-id","topics":["topic-id","concept-id"]}` or `topics: []` to mark it unmapped. Successful writes return the updated map. Invalid IDs or hierarchy changes return `400`, stale revisions `409`. Corrections replay against surviving extracted identifiers on rebuild. Deleting source documents or substantially changing extracted paths can invalidate those identifiers.
 
 Successful uploads also return an `analysis` object with `filename`, `fileSize` (bytes), `pages`, `pagesIndexed`, `topicsFound`, `chunksCreated`, `status`, and `analyzedAt`. `GET /materials` exposes the same summary per material, which the UI presents as the post-upload analysis card.
 

@@ -14,7 +14,8 @@ import {
   Sparkles,
   Target,
 } from 'lucide-react';
-import { getTopicMap, rebuildTopicMap } from '../api';
+import { getTopicMap, rebuildTopicMap, correctMap } from '../api';
+import ExamHistory, { Coverage } from '../components/ExamHistory';
 import {
   Card,
   EmptyState,
@@ -45,24 +46,21 @@ function masteryOf(node) {
   return Math.round(scored.reduce((sum, child) => sum + masteryOf(child), 0) / scored.length);
 }
 
-function TopicRow({ node, depth = 0, expanded, toggle, statusFilter, query }) {
+function TopicRow({ node, depth = 0, expanded, toggle, statusFilter, query, editor }) {
   const status = statusOf(node);
   const mastery = masteryOf(node);
   const meta = STATUS_META[status];
-  const isOpen = expanded[node.id] ?? depth < 2;
+  const isOpen = !!query || statusFilter !== 'all' || (expanded[node.id] ?? depth < 2);
   const hasChildren = !!node.children?.length;
-  const matches = statusFilter === 'all' || status === statusFilter;
-  const matchesName = (item) => (item.name || '').toLowerCase().includes(query.toLowerCase());
-  const searchMatch = !query || matchesName(node)
-    || node.children?.some(matchesName);
+  const visible = (item) => ((statusFilter === 'all' || statusOf(item) === statusFilter)
+    && item.name.toLowerCase().includes(query.toLowerCase())) || item.children?.some(visible);
+  if (!visible(node)) return null;
 
-  if (!matches || !searchMatch) return null;
-
-  if (node.kind === 'topic' || node.kind === 'subtopic') {
+  if (['topic', 'subtopic', 'concept'].includes(node.kind)) {
     return (
       <div className={`relative ${depth > 0 ? 'ml-4 border-l border-slate-200 pl-4 sm:ml-6' : ''}`}>
         <div className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-xl px-2.5 py-2.5 transition hover:bg-slate-50/80">
-          <button onClick={() => hasChildren && toggle(node.id)} className="grid h-5 w-5 shrink-0 place-items-center text-slate-400" aria-label={isOpen ? 'Collapse' : 'Expand'}>
+          <button onClick={() => hasChildren && toggle(node.id, isOpen)} className="grid h-5 w-5 shrink-0 place-items-center text-slate-400" aria-label={isOpen ? 'Collapse' : 'Expand'}>
             {hasChildren ? (isOpen ? <ChevronDown className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />) : <span className={`h-2 w-2 rounded-full ${meta.dot}`} />}
           </button>
           <div className="min-w-0 flex-1">
@@ -80,13 +78,14 @@ function TopicRow({ node, depth = 0, expanded, toggle, statusFilter, query }) {
           )}
           <div className="flex w-[112px] shrink-0 items-center gap-2">
             <ProgressBar value={mastery} color={status} className="!h-1.5" />
-            <span className="gf-mono w-8 text-right text-[11px] font-bold" style={{ color: meta.color }}>{mastery}%</span>
+            <span className="gf-mono w-8 text-right text-[11px] font-bold" style={{ color: meta.color }}>{status === 'unassessed' ? '—' : `${mastery}%`}</span>
           </div>
         </div>
+        <Coverage node={node} editor={editor} />
         {isOpen && hasChildren && (
           <div className="animate-fade-in">
             {node.children.map((child) => (
-              <TopicRow key={child.id} node={child} depth={depth + 1} expanded={expanded} toggle={toggle} statusFilter={statusFilter} query={query} />
+              <TopicRow key={child.id} node={child} depth={depth + 1} expanded={expanded} toggle={toggle} statusFilter={statusFilter} query={query} editor={editor} />
             ))}
           </div>
         )}
@@ -98,7 +97,7 @@ function TopicRow({ node, depth = 0, expanded, toggle, statusFilter, query }) {
   return (
     <div className="overflow-hidden rounded-xl border border-slate-200 bg-white">
       <button
-        onClick={() => toggle(node.id)}
+        onClick={() => toggle(node.id, isOpen)}
         className="flex w-full items-center gap-3 px-3.5 py-3 text-left transition hover:bg-slate-50"
       >
         <span className="grid h-7 w-7 shrink-0 place-items-center rounded-lg bg-indigo-50 text-indigo-600">
@@ -114,14 +113,15 @@ function TopicRow({ node, depth = 0, expanded, toggle, statusFilter, query }) {
         </div>
         <div className="hidden w-[130px] items-center gap-2 sm:flex">
           <ProgressBar value={mastery} color={status} className="!h-1.5" />
-          <span className="gf-mono text-[11px] font-bold" style={{ color: meta.color }}>{mastery}%</span>
+          <span className="gf-mono text-[11px] font-bold" style={{ color: meta.color }}>{status === 'unassessed' ? '—' : `${mastery}%`}</span>
         </div>
         <StatusBadge status={status} />
       </button>
+      <Coverage node={node} editor={editor} />
       {isOpen && hasChildren && (
         <div className="border-t border-slate-100 bg-slate-50/30 px-2 py-2 animate-fade-in">
           {node.children.map((child) => (
-            <TopicRow key={child.id} node={child} depth={depth + 1} expanded={expanded} toggle={toggle} statusFilter={statusFilter} query={query} />
+            <TopicRow key={child.id} node={child} depth={depth + 1} expanded={expanded} toggle={toggle} statusFilter={statusFilter} query={query} editor={editor} />
           ))}
         </div>
       )}
@@ -138,7 +138,9 @@ function collectTopics(nodes, out = []) {
 }
 
 export default function TopicMapPage() {
-  const [tree, setTree] = useState([]);
+  const [data, setData] = useState({});
+  const tree = data.topics || [];
+  const [papers, setPapers] = useState(window.location.hash === '#papers');
   const [loading, setLoading] = useState(true);
   const [building, setBuilding] = useState(false);
   const [expanded, setExpanded] = useState({});
@@ -148,7 +150,7 @@ export default function TopicMapPage() {
 
   useEffect(() => {
     getTopicMap()
-      .then((res) => setTree(res.data.topics || []))
+      .then((res) => setData(res.data))
       .catch(() => setToast({ tone: 'error', message: 'Could not load the topic map.' }))
       .finally(() => setLoading(false));
   }, []);
@@ -157,7 +159,7 @@ export default function TopicMapPage() {
     setBuilding(true);
     try {
       const res = await rebuildTopicMap();
-      setTree(res.data.topics || tree);
+      setData(res.data);
       setToast({ tone: 'success', message: res.data.message || 'Topic map rebuilt.' });
     } catch (err) {
       setToast({ tone: 'error', message: err.response?.data?.error || 'Could not rebuild the topic map.' });
@@ -166,7 +168,21 @@ export default function TopicMapPage() {
     }
   };
 
-  const toggle = (id) => setExpanded((prev) => ({ ...prev, [id]: !(prev[id] ?? false) }));
+  const toggle = (id, open) => setExpanded((prev) => ({ ...prev, [id]: !open }));
+  const save = async (change) => {
+    setBuilding(true);
+    try {
+      const result = await correctMap({ ...change, revision: data.revision });
+      setData(result.data);
+      setToast({ tone: 'success', message: 'Correction saved.' });
+    } catch (err) {
+      setToast({ tone: 'error', message: err.response?.data?.error || 'Could not save correction.' });
+    } finally {
+      setBuilding(false);
+    }
+  };
+  const editor = data.hierarchy ? { nodes: data.hierarchy, save, busy: building,
+    index: Object.fromEntries(data.hierarchy.map((n) => [n.id, n])) } : null;
   const all = useMemo(() => collectTopics(tree), [tree]);
   const topicNodes = all.filter((node) => node.kind === 'topic');
   const counts = useMemo(() => ({
@@ -183,7 +199,7 @@ export default function TopicMapPage() {
       <PageHeader
         kicker="Syllabus explorer"
         title="Topic map"
-        subtitle="Your syllabus broken into subjects, chapters, topics and subtopics — with mastery and exam frequency at every level."
+        subtitle="Explore syllabus coverage, diagnostic evidence and past examination questions."
         actions={
           <button onClick={rebuild} disabled={building} className="gf-btn-secondary">
             {building ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCw className="h-4 w-4" />}
@@ -192,7 +208,11 @@ export default function TopicMapPage() {
         }
       />
 
-      {tree.length === 0 ? (
+      {editor && <div className="mb-4 flex gap-2">
+        <button className={papers ? 'gf-btn-secondary' : 'gf-btn-indigo'} onClick={() => setPapers(false)}>Syllabus</button>
+        <button className={papers ? 'gf-btn-indigo' : 'gf-btn-secondary'} onClick={() => setPapers(true)}>Past papers ({data.questions.length})</button>
+      </div>}
+      {papers && editor ? <ExamHistory data={data} save={save} busy={building} /> : tree.length === 0 ? (
         <EmptyState icon={Layers3} title="No topic map yet" description="Upload a syllabus and generate a topic map to explore your course structure." action={<Link to="/upload" className="gf-btn-indigo">Upload a syllabus</Link>} />
       ) : (
         <>
@@ -225,7 +245,7 @@ export default function TopicMapPage() {
             <div className="space-y-4">
               {tree.map((subject) => {
                 const sections = subject.children || [];
-                const sectionLabel = sections.some((node) => node.kind === 'topic') ? 'topics' : 'chapters';
+                const sectionLabel = 'sections';
                 const subtitle = [
                   subject.code,
                   `${sections.length} ${sectionLabel}`,
@@ -233,7 +253,7 @@ export default function TopicMapPage() {
                 ].filter(Boolean).join(' · ');
 
                 return (
-                  <Card key={subject.id} className="overflow-hidden p-0">
+                  <Card key={`${subject.id}:${data.revision}`} className="overflow-hidden p-0">
                     <div className="flex flex-wrap items-center gap-3 border-b border-slate-100 bg-gradient-to-r from-slate-50/90 to-white px-5 py-4">
                       <div className="grid h-10 w-10 place-items-center rounded-xl bg-navy text-white"><BookOpen className="h-4 w-4" /></div>
                       <div className="min-w-0 flex-1">
@@ -242,9 +262,10 @@ export default function TopicMapPage() {
                       </div>
                       <StatusBadge status={statusOf(subject)} />
                     </div>
+                    <Coverage node={subject} editor={editor} />
                     <div className="space-y-2.5 p-3">
                       {sections.map((chapter) => (
-                        <TopicRow key={chapter.id} node={chapter} expanded={expanded} toggle={toggle} statusFilter={statusFilter} query={query} />
+                        <TopicRow key={chapter.id} node={chapter} expanded={expanded} toggle={toggle} statusFilter={statusFilter} query={query} editor={editor} />
                       ))}
                     </div>
                   </Card>
@@ -278,7 +299,7 @@ export default function TopicMapPage() {
                 <SectionHeader title="High-priority topics" description="Weak or medium with high exam frequency" />
                 <div className="space-y-2">
                   {topicNodes
-                    .filter((node) => statusOf(node) !== 'strong' && node.importance === 'High')
+                    .filter((node) => ['weak', 'medium'].includes(statusOf(node)) && (node.importance === 'High' || node.examFrequency > 0))
                     .sort((a, b) => masteryOf(a) - masteryOf(b))
                     .slice(0, 5)
                     .map((node) => (

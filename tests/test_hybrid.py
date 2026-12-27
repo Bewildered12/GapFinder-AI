@@ -243,3 +243,78 @@ def test_retry_persists_embeddings_and_reuses_them(api, monkeypatch):
     with api.app.app_context():
         assert rag.retrieve(1, "vehicle")[0]["text"] == "automobile"
     assert calls == [["automobile"], ["vehicle"]]
+
+
+def test_coverage_mapping_corrections_and_isolation(api):
+    alice, bob = login(api, 1), login(api, 2)
+    syllabus = b"Subject: Physics\nModule 1: Motion\nTopic: Energy\nConcept: Work\nTopic: Power\nTopic: Waves"
+    assert upload(alice, syllabus, "outline.md", "syllabus").status_code == 201
+    assert upload(alice, b"Work done by a force.", "notes.txt", "textbook").status_code == 201
+    paper = b"Final 2023\nSubject: Physics\nSection A\nQ1. Calculate work and power. [6 marks]\nQ2. Define momentum."
+    mid = upload(alice, paper, "exam.md", "past_paper").json["material"]["id"]
+    data = alice.get("/api/topic-map").json
+    nodes = {n["name"]: n for n in data["hierarchy"]}
+    assert nodes["Work"]["material_status"] == "limited"
+    assert nodes["Waves"]["material_status"] == "missing" and nodes["Waves"]["status"] == "unassessed"
+    assert nodes["Energy"]["marks"] == nodes["Power"]["marks"] == 3
+    assert nodes["Module 1: Motion"]["count"] == 1
+    assert nodes["Module 1: Motion"]["years"] == {"2023": 1}
+    assert data["sections"]["A"]["count"] == 2
+    first, other = data["questions"]
+    assert len(first["mappings"]) == 2 and not other["mappings"]
+    patch = {"id": other["id"], "topics": [nodes["Waves"]["id"]], "revision": data["revision"]}
+    assert bob.patch("/api/topic-map", json=patch).status_code == 409
+    assert not bob.get("/api/topic-map").json["topics"]
+    result = alice.patch("/api/topic-map", json=patch)
+    assert result.status_code == 200 and result.json["questions"][1]["manual"]
+    assert alice.patch("/api/topic-map", json=patch).status_code == 409
+    updated = alice.post("/api/topic-map/rebuild").json
+    assert updated["questions"][1]["mappings"][0]["id"] == nodes["Waves"]["id"]
+    assert updated["questions"][0]["source"]["document_id"] == mid
+    assert alice.delete(f"/api/materials/{mid}").status_code == 200
+    after = alice.get("/api/topic-map").json
+    assert not after["questions"] and not any(t["exam_frequency"] for t in after["topics"])
+
+
+def test_migrate_and_merge_preserves_identifiers_and_sources(api):
+    client = login(api, 1)
+    with api.app.app_context():
+        api.db.session.add(api.TopicMap(user_id=1, topic_name="Existing"))
+        api.db.session.commit()
+        api.KnowledgeMap.__table__.drop(api.db.engine)
+    api.init_db()
+    api.init_db()
+    assert client.get("/api/topic-map").json["topics"][0]["topic_name"] == "Existing"
+    upload(client, b"Topic: Circuits\nTopic: Circuit theory", "course.md", "syllabus")
+    data = client.get("/api/topic-map").json
+    a, b = data["hierarchy"]
+    result = client.patch("/api/topic-map", json={"id": a["id"], "name": "Network theory", "revision": data["revision"]})
+    assert result.status_code == 200
+    result = client.patch("/api/topic-map", json={"id": b["id"], "merge": a["id"], "revision": result.json["revision"]})
+    assert result.status_code == 200
+    merged, = client.post("/api/topic-map/rebuild").json["hierarchy"]
+    assert merged["id"] == a["id"] and merged["name"] == "Network theory"
+    assert len(merged["sources"]) == 2
+
+
+def test_diagnostic_evidence_stays_separate_from_material_coverage(api):
+    client = login(api, 1)
+    upload(client, b"Topic: Energy\nTopic: Motion", "course.md", "syllabus")
+    upload(client, b"Motion appears in these lecture notes.")
+    with api.app.app_context():
+        attempt = api.QuizAttempt(user_id=1, total_questions=1, completed_at=api.datetime.now(api.timezone.utc))
+        api.db.session.add(attempt)
+        api.db.session.flush()
+        api.db.session.add(api.QuizQuestion(
+            attempt_id=attempt.id, question_text="Define energy", topic="Energy",
+            options={"A": "Answer"}, student_answer="A", correct_answer="A", is_correct=True))
+        api.db.session.commit()
+    data = client.get("/api/topic-map").json
+    nodes = {n["name"]: n for n in data["hierarchy"]}
+    assert nodes["Energy"]["material_status"] == "missing"
+    assert nodes["Energy"]["answered"] == nodes["Energy"]["attempts"] == 1
+    assert nodes["Energy"]["mastery"] == 100
+    assert nodes["Motion"]["material_status"] == "limited"
+    assert nodes["Motion"]["mastery"] is None and nodes["Motion"]["status"] == "unassessed"
+    assert next(t for t in client.get("/api/gap-report").json["gap_report"]
+                if t["topic"] == "Energy")["confident_mastery"] is False

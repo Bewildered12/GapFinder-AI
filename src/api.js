@@ -163,15 +163,29 @@ const normaliseTopicTree = (topics) => {
   }];
 };
 
-const liveTopicMap = () => api.get('/topic-map').then((res) => ({
-  ...res,
-  data: { ...res.data, topics: normaliseTopicTree(res.data.topics) },
-}));
+export const knowledgeTree = ({ hierarchy, topics }) => {
+  if (!hierarchy?.length) return normaliseTopicTree(topics);
+  const nodes = new Map(hierarchy.map((node) => [node.id, { ...node, children: [] }]));
+  const subjects = [];
+  const other = [];
+  nodes.forEach((node) => {
+    const parent = nodes.get(node.parent);
+    if (parent) parent.children.push(node);
+    else if (node.kind === 'subject') subjects.push(node);
+    else other.push(node);
+  });
+  if (other.length) subjects.push({ id: 'syllabus', kind: 'subject', name: 'Your syllabus', children: other });
+  return subjects;
+};
 
-const liveTopicMapRebuild = () => api.post('/topic-map/rebuild').then((res) => ({
+const mapResponse = (res) => ({
   ...res,
-  data: { ...res.data, topics: normaliseTopicTree(res.data.topics) },
-}));
+  data: { ...res.data, topics: knowledgeTree(res.data) },
+});
+
+const liveTopicMap = () => api.get('/topic-map').then(mapResponse);
+const liveTopicMapRebuild = () => api.post('/topic-map/rebuild').then(mapResponse);
+export const correctMap = (change) => api.patch('/topic-map', change).then(mapResponse);
 
 export const getTopicMap = () => route(liveTopicMap, demoApi.getTopicMap);
 
