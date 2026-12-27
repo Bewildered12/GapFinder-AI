@@ -9,6 +9,7 @@ import os
 import json
 import re
 import secrets
+import tempfile
 from collections import defaultdict
 from datetime import datetime, timedelta, timezone
 from functools import wraps
@@ -17,8 +18,8 @@ from flask import Flask, request, jsonify, session
 from flask_cors import CORS
 from sqlalchemy import func, inspect, or_, text
 from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm.attributes import flag_modified
 from werkzeug.security import generate_password_hash, check_password_hash
-from werkzeug.utils import secure_filename
 from dotenv import load_dotenv
 
 load_dotenv()
@@ -28,6 +29,7 @@ from server.models import (
     User,
     Material,
     MaterialAnalysis,
+    MaterialIndex,
     PendingRegistration,
     TopicMap,
     QuizAttempt,
@@ -37,7 +39,7 @@ from server.models import (
     Classroom,
     ClassMembership,
 )
-from server.services import rag_engine, quiz_engine, gap_analyzer
+from server.services import rag_engine, quiz_engine, gap_analyzer, documents, hybrid
 from server.validation import (
     MATERIAL_TYPES,
     MAX_QUERY_LENGTH,
@@ -64,6 +66,8 @@ os.makedirs(_data_dir, exist_ok=True)
 _database_url = os.environ.get("DATABASE_URL", "").strip()
 if _database_url.startswith("postgres://"):
     _database_url = _database_url.replace("postgres://", "postgresql://", 1)
+if _database_url.startswith("postgresql://"):
+    _database_url = _database_url.replace("postgresql://", "postgresql+psycopg://", 1)
 
 if _database_url:
     app.config["SQLALCHEMY_DATABASE_URI"] = _database_url
@@ -79,6 +83,7 @@ else:
         "connect_args": {"check_same_thread": False, "timeout": 30},
     }
 
+app.config["SQLALCHEMY_ENGINE_OPTIONS"]["hide_parameters"] = True
 app.config["SQLALCHEMY_TRACK_MODIFICATIONS"] = False
 app.config["MAX_CONTENT_LENGTH"] = MAX_UPLOAD_BYTES
 app.config["UPLOAD_FOLDER"] = os.path.join(_data_dir, "uploads")
@@ -289,6 +294,7 @@ def delete_user_records(user_id):
     RevisionPlan.query.filter_by(user_id=user_id).delete(synchronize_session="fetch")
     TopicMap.query.filter_by(user_id=user_id).delete(synchronize_session="fetch")
     if material_ids:
+        MaterialIndex.query.filter_by(user_id=user_id).delete(synchronize_session="fetch")
         MaterialAnalysis.query.filter(MaterialAnalysis.material_id.in_(material_ids)).delete(synchronize_session="fetch")
     Material.query.filter_by(user_id=user_id).delete(synchronize_session="fetch")
 
@@ -849,31 +855,37 @@ def upload_material():
     if not allowed_file(file.filename):
         return jsonify({"error": f"Allowed file types: {UPLOAD_FORMATS_LABEL}"}), 400
 
-    filename = secure_filename(file.filename)
-    display_filename = os.path.basename(file.filename.replace("\\", "/")) or filename
-    filepath = os.path.join(app.config["UPLOAD_FOLDER"], f"{user.id}_{filename}")
-    file.save(filepath)
-    file_size = os.path.getsize(filepath)
-
-    # Extract text
+    filename = os.path.basename(file.filename.replace("\\", "/"))
+    if len(filename) > 255 or not filename.isprintable():
+        return jsonify(error="Choose a shorter, printable filename."), 400
+    data = file.read()
+    file_size = len(data)
+    if not data:
+        return jsonify(error="This file is empty.", status="failed"), 400
+    digest = hybrid.digest(data)
+    owner = user.id
+    duplicate = MaterialIndex.query.filter_by(user_id=owner, digest=digest)
+    if duplicate.first():
+        return jsonify(error="This document is already indexed.", status="duplicate"), 409
     try:
-        content_text = rag_engine.extract_text(filepath, filename)
-    except (ValueError, RuntimeError) as exc:
-        os.remove(filepath)
-        return jsonify({"error": str(exc)}), 400
+        with tempfile.TemporaryDirectory(dir=app.config["UPLOAD_FOLDER"]) as work:
+            path = os.path.join(work, "source")
+            with open(path, "wb") as stream:
+                stream.write(data)
+            doc = documents.extract(path, filename, rag_engine.transcribe)
+            details = doc.details()
+            content_text = doc.text
+            if "\x00" in content_text or not any(c.isalnum() for _, t in doc.pages for c in t):
+                raise documents.ProcessingError("No readable text. Check the original file.")
+    except documents.ProcessingError as exc:
+        return jsonify(error=str(exc), status="failed"), 400
     except Exception:
-        os.remove(filepath)
-        app.logger.exception("Failed to extract text from %s", filename)
-        return jsonify({"error": f"Could not read {filename}. The file may be corrupt."}), 400
+        return jsonify(error="Cannot read this file. Check its format, encoding or corruption.", status="failed"), 400
 
-    if not content_text or not content_text.strip():
-        os.remove(filepath)
-        return jsonify({"error": "Could not extract readable text from this file"}), 400
-
-    # Chunk and store in vector DB
-    chunks = rag_engine.chunk_text(content_text, filename)
-    chunk_count = rag_engine.store_chunks(user.id, chunks, material_type)
-    page_count = rag_engine.count_pages(content_text)
+    chunks = documents.chunks(doc.pages, filename, secrets.token_hex(16), material_type)
+    chunk_count = len(chunks)
+    page_count = len(doc.pages)
+    details = rag_engine.index_chunks(owner, chunks, details)
     detected_topics = rag_engine.count_topics(content_text)
 
     # Save to relational DB
@@ -885,12 +897,32 @@ def upload_material():
         chunk_count=chunk_count,
     )
     db.session.add(material)
-    db.session.commit()
+    try:
+        db.session.flush()
+        for chunk in chunks:
+            chunk["metadata"]["document_id"] = material.id
+        material.search_index = MaterialIndex(user_id=owner, digest=digest, chunks=chunks, details=details)
+        analysis = MaterialAnalysis(
+            material_id=material.id, file_size=file_size, page_count=page_count,
+            topics_detected=detected_topics, chunks_created=chunk_count,
+        )
+        db.session.add(analysis)
+        db.session.commit()
+    except IntegrityError:
+        db.session.rollback()
+        if duplicate.first():
+            return jsonify(error="This document is already indexed.", status="duplicate"), 409
+        return jsonify(error="Indexing failed. Retry the upload.", status="failed"), 500
 
     # If syllabus, auto-build topic map
     topic_map_data = None
     if material_type == "syllabus":
-        topic_map_data = _build_topic_map(user.id, content_text, material.id)
+        try:
+            topic_map_data = _build_topic_map(user.id, content_text, material.id)
+        except Exception:
+            db.session.rollback()
+            details["warnings"].append("Topic map unavailable. Retry Build topic map later.")
+            material.search_index.details = details
     elif material_type == "past_paper":
         # Update exam_frequency on existing parent topics
         existing_topics = TopicMap.query.filter_by(user_id=user.id, parent_topic=None).all()
@@ -904,24 +936,13 @@ def upload_material():
     source_topics = TopicMap.query.filter_by(
         user_id=user.id, source_material_id=material.id
     ).count()
-    analysis = MaterialAnalysis(
-        material_id=material.id,
-        file_size=file_size,
-        page_count=page_count,
-        topics_detected=source_topics or detected_topics,
-        chunks_created=chunk_count,
-    )
-    db.session.add(analysis)
+    analysis.topics_detected = source_topics or detected_topics
     db.session.commit()
 
     result = material.to_dict()
     if topic_map_data:
         result["topic_map"] = topic_map_data
-    if result.get("analysis"):
-        result["analysis"]["filename"] = display_filename
-
-    analysis_data = analysis.to_dict()
-    analysis_data["filename"] = display_filename
+    analysis_data = {**analysis.to_dict(), **result["analysis"]}
     return jsonify({
         "message": "Document successfully analyzed",
         "material": result,
@@ -937,6 +958,39 @@ def list_materials():
     return jsonify({"materials": [m.to_dict() for m in materials]})
 
 
+@app.route("/api/materials/<int:material_id>/reindex", methods=["POST"])
+@login_required
+def reindex_material(material_id):
+    """Retry incomplete embeddings or upgrade an older text-only material."""
+    owner = current_user().id
+    material = Material.query.filter_by(id=material_id, user_id=owner).first()
+    if not material:
+        return jsonify(error="Material not found"), 404
+    index = material.search_index
+    if index:
+        chunks = index.chunks
+        details = index.details
+    else:
+        chunks = rag_engine.legacy_chunks(material)
+        details = {"ocrStatus": "unknown", "indexVersion": hybrid.VERSION, "warnings": [],
+                   "pagesIndexed": len({c["metadata"]["page"] for c in chunks})}
+        # Legacy rows have no original file bytes, so use the extracted content.
+        index = MaterialIndex(user_id=owner, digest=hybrid.digest(material.content_text.encode()))
+    if not chunks:
+        return jsonify(error="No text available. Upload the source again."), 400
+    index.details = rag_engine.index_chunks(owner, chunks, details)
+    index.chunks = chunks
+    flag_modified(index, "chunks")
+    material.search_index = index
+    material.chunk_count = len(chunks)
+    try:
+        db.session.commit()
+    except IntegrityError:
+        db.session.rollback()
+        return jsonify(error="Document is already indexed."), 409
+    return jsonify(material=material.to_dict())
+
+
 @app.route("/api/materials/<int:material_id>", methods=["DELETE"])
 @login_required
 def delete_material(material_id):
@@ -946,8 +1000,12 @@ def delete_material(material_id):
         return jsonify({"error": "Material not found"}), 404
 
     MaterialAnalysis.query.filter_by(material_id=material.id).delete()
+    TopicMap.query.filter_by(user_id=user.id, source_material_id=material.id).update({"source_material_id": None})
     db.session.delete(material)
     db.session.commit()
+    # Invalidate pre-upgrade JSON caches. Flask reads all other documents from SQL.
+    if not _database_url:
+        rag_engine.clear_user_data(user.id)
     return jsonify({"message": "Material deleted"})
 
 
@@ -956,10 +1014,10 @@ def delete_material(material_id):
 # ---------------------------------------------------------------------------
 def _build_topic_map(user_id, syllabus_text, material_id):
     """Build topic map from syllabus and store in DB."""
-    # Clear old topic map
-    TopicMap.query.filter_by(user_id=user_id).delete()
-
     topics = rag_engine.generate_topic_map(user_id, syllabus_text)
+    if not isinstance(topics, list) or not topics:
+        raise ValueError("No topics available")
+    TopicMap.query.filter_by(user_id=user_id).delete()
     result = []
 
     for t in topics:
@@ -1016,7 +1074,11 @@ def rebuild_topic_map():
     if not syllabus:
         return jsonify({"error": "No syllabus uploaded. Please upload a syllabus first."}), 400
 
-    result = _build_topic_map(user.id, syllabus.content_text, syllabus.id)
+    try:
+        result = _build_topic_map(user.id, syllabus.content_text, syllabus.id)
+    except Exception:
+        db.session.rollback()
+        return jsonify(error="Topic map unavailable. Check Gemini configuration and retry."), 503
     analysis = MaterialAnalysis.query.filter_by(material_id=syllabus.id).first()
     if analysis:
         analysis.topics_detected = len(result)
@@ -1163,10 +1225,18 @@ def submit_quiz(attempt_id):
             **eval_result,
         })
 
-    # Update attempt
+    # Claim completion atomically after slow model calls. A concurrent retry
+    # must discard its pending answer edits and return the winning submission.
+    with db.session.no_autoflush:
+        claimed = QuizAttempt.query.filter_by(
+            id=attempt.id, user_id=user.id, completed_at=None
+        ).update({"completed_at": datetime.now(timezone.utc)}, synchronize_session="fetch")
+    if not claimed:
+        db.session.rollback()
+        return submit_quiz(attempt_id)
+
     attempt.correct_answers = correct_count
     attempt.score_percent = (correct_count / attempt.total_questions * 100) if attempt.total_questions else 0
-    attempt.completed_at = datetime.now(timezone.utc)
 
     # Update topic scores using prior completed assessments
     _update_topic_scores(user.id, attempt)
@@ -1420,16 +1490,17 @@ def explain_topic():
         })
 
     # GENERATION
-    answer = rag_engine.generate_with_context(
-        prompt=f"Explain the following topic/question clearly and concisely for a student:\n\n{query}",
-        retrieved_chunks=retrieved,
-        system_instruction="Explain in simple, student-friendly language. Use bullet points where helpful.",
-    )
+    try:
+        answer = rag_engine.generate_with_context(
+            prompt=f"Explain the following topic/question clearly and concisely for a student:\n\n{query}",
+            retrieved_chunks=retrieved,
+            system_instruction="Explain in simple, student-friendly language. Use bullet points where helpful.",
+        )
+    except Exception:
+        answer = "Explanation unavailable. Review the matched passages below and retry later."
 
     sources = [{
-        "filename": r["metadata"].get("filename", "Unknown"),
-        "page": r["metadata"].get("page", "?"),
-        "section": r["metadata"].get("section", "General"),
+        **r["metadata"],
         "relevance": r["relevance_score"],
         "preview": r["text"][:200] + "...",
     } for r in retrieved]
@@ -1653,8 +1724,8 @@ def rag_info():
     return jsonify({
         "rag_architecture": {
             "retrieval": {
-                "description": "Student materials (PDFs, TXT, MD) are extracted, split into overlapping chunks, and ranked with TF-IDF against the stored source text.",
-                "components": ["PDF/DOCX/PPTX/image text extraction", "Text chunking with overlap", "TF-IDF similarity search", "Postgres material rows in production / local JSON cache in development"],
+                "description": "Owner-scoped document indexes combine TF-IDF with available semantic embeddings using reciprocal rank fusion.",
+                "components": ["Page-aware extraction and OCR", "Section-aware overlap", "SQLite/PostgreSQL indexes", "Keyword fallback"],
                 "when_used": "Every time a question is generated, an answer is evaluated, or a topic is explained.",
             },
             "generation": {
@@ -1664,7 +1735,7 @@ def rag_info():
             },
             "separation": {
                 "description": "Retrieval and generation are kept strictly separate. The LLM never queries the database directly — retrieved chunks are passed as text context.",
-                "flow": "Query → TF-IDF similarity search over stored material → Top-K chunks → Gemini (with chunks as context) → Response with citations",
+                "flow": "Query → Hybrid retrieval → Top-K chunks → Gemini → Response with citations",
             },
             "validation": {
                 "description": "Generated questions and revision plans are validated against source evidence and constraints before they are saved. Invalid questions are rejected, and invalid or failed AI plans fall back to a deterministic evidence-based planner.",

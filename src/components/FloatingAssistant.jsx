@@ -11,16 +11,8 @@ import {
   Sparkles,
   X,
 } from 'lucide-react';
-import { explainTopic, getGapReport } from '../api';
+import { explainTopic, getGapReport, formatSource } from '../api';
 import { StatusBadge } from './ui';
-
-function formatSource(source) {
-  const parts = [source.file || source.filename];
-  if (source.chapter) parts.push(source.chapter);
-  if (source.section) parts.push(source.section);
-  if (source.page) parts.push(`p.${source.page}`);
-  return parts.filter(Boolean).join(' · ');
-}
 
 export default function FloatingAssistant({ hidden = false }) {
   const location = useLocation();

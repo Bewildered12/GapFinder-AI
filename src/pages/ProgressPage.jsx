@@ -85,14 +85,17 @@ export default function ProgressPage() {
       color: LINE_COLORS[index % LINE_COLORS.length],
       scores,
     }));
-    const lineData = Array.from({ length: 4 }, (_, index) => {
+    const lineData = attempts.map((attempt, index) => {
       const point = { name: `Attempt ${index + 1}` };
-      topicLines.forEach((line) => { point[line.topic] = line.scores[index]?.score ?? null; });
+      topicLines.forEach((line) => {
+        const row = line.scores.find((s) => s.attempt_id != null ? s.attempt_id === attempt.id : s.attempt === index + 1);
+        point[line.topic] = row?.score ?? row?.score_percent ?? null;
+      });
       return point;
     });
     const bars = Object.entries(topicProgress).map(([topic, scores]) => {
-      const first = scores[0]?.score || 0;
-      const latest = scores[scores.length - 1]?.score || 0;
+      const first = scores[0]?.score ?? scores[0]?.score_percent ?? 0;
+      const latest = scores.at(-1)?.score ?? scores.at(-1)?.score_percent ?? 0;
       return { topic: topic.length > 20 ? `${topic.slice(0, 18)}…` : topic, full: topic, first, latest, gain: latest - first };
     });
     return { attempts, trend, topicLines, lineData, bars };

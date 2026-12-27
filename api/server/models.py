@@ -2,6 +2,7 @@
 
 from flask_sqlalchemy import SQLAlchemy
 from flask_login import UserMixin
+from sqlalchemy.orm import deferred
 from datetime import datetime, timezone
 import json
 import math
@@ -135,6 +136,17 @@ class PendingRegistration(db.Model):
     created_at = db.Column(db.DateTime, default=lambda: datetime.now(timezone.utc).replace(tzinfo=None))
 
 
+class MaterialIndex(db.Model):
+    """One portable, transactionally replaceable search index per document."""
+    __tablename__ = "material_indexes"
+    material_id = db.Column(db.Integer, db.ForeignKey("materials.id", ondelete="CASCADE"), primary_key=True)
+    user_id = db.Column(db.Integer, db.ForeignKey("users.id"), nullable=False)
+    digest = db.Column(db.String(64), nullable=False)
+    chunks = deferred(db.Column(db.JSON, nullable=False))
+    details = db.Column(db.JSON, nullable=False)
+    __table_args__ = (db.UniqueConstraint("user_id", "digest"),)
+
+
 class Material(db.Model):
     __tablename__ = "materials"
     id = db.Column(db.Integer, primary_key=True)
@@ -144,6 +156,7 @@ class Material(db.Model):
     content_text = db.Column(db.Text, nullable=False)
     uploaded_at = db.Column(db.DateTime, default=lambda: datetime.now(timezone.utc))
     chunk_count = db.Column(db.Integer, default=0)
+    search_index = db.relationship(MaterialIndex, uselist=False, lazy="selectin", cascade="all, delete-orphan")
 
     def to_dict(self):
         analysis = MaterialAnalysis.query.filter_by(material_id=self.id).first()
@@ -175,6 +188,7 @@ class Material(db.Model):
                 "topicsFound": topics,
                 "chunksCreated": self.chunk_count,
                 "status": "indexed" if self.chunk_count else "processing",
+                **(self.search_index.details if self.search_index else {}),
             },
             "content_preview": self.content_text[:200] + "..." if len(self.content_text) > 200 else self.content_text,
         }
