@@ -42,7 +42,7 @@ Upload material -> Topic map -> Grounded explanations -> Diagnostic quiz -> Gap 
 | --- | --- |
 | **Input** | PDF, DOCX, PPTX, TXT, MD, PNG, and JPG/JPEG files up to 10 MB |
 | **Output** | Upload analysis summary, topic map, diagnostic quiz, gap report, revision plan, and cited explanations |
-| **Grounding** | TF-IDF retrieval over the student's own material; Gemini receives only retrieved chunks |
+| **Grounding** | Student-specific TF-IDF and semantic retrieval with reciprocal rank fusion |
 | **Interface** | Light-theme responsive workspace with grouped navigation, command palette, interactive charts, and explicit loading, empty, error, and success states |
 | **Demo mode** | Full ECE sample dataset and sample classes persisted in `localStorage`; resettable from Settings |
 | **Teacher view** | Class codes, student joins, and aggregated class gap reports without individual drilldown |
@@ -91,7 +91,7 @@ flowchart LR
     A[Uploaded syllabus, notes, past papers] --> B[Extract text with page metadata]
     B --> C[Chunk text with overlap]
     C --> D[(Stored material text)]
-    D --> E[TF-IDF similarity search]
+    D --> E[TF-IDF plus optional embedding search and rank fusion]
     E --> F[Top-k relevant chunks]
     F --> G[Gemini with strict context-only prompt]
     G --> H[Quiz questions, explanations, revision plans, answers with citations]
@@ -101,13 +101,29 @@ Retrieval and generation are deliberately separated: the model never queries the
 
 Diagnosis is evidence-based rather than a percentage quiz score. Gap analysis blends the latest attempt with recency-weighted history, reports confidence and attempted/unanswered counts, and prevents one good attempt from erasing an established weakness. Revision plans are validated against the exact daily time budget and refreshed after each quiz; invalid AI output or an AI outage falls back to a deterministic planner. See [docs/API.md](docs/API.md) for field-level details and schema compatibility.
 
+### Retrieval and deployment
+
+`init_db()` creates `material_indexes` alongside existing tables on SQLite and PostgreSQL. The database user needs table creation permission on first startup. Each document stores chunk text, term counts and normalized vectors in SQL JSON. A unique owner/content hash prevents duplicate uploads. Existing materials remain searchable by keyword; use **Retry semantic indexing** to persist their indexes without uploading again.
+
+Gemini's text embedding API avoids packaging local model weights and inference runtimes on Vercel. A local encoder could suit an offline server and pgvector could reduce large-corpus search costs; here we scan one student's filtered indexes in memory. No separate reranker is enabled without measured benefit. Gemini receives document chunks and queries for embeddings, images or rendered pages for OCR and syllabus text for parsing. A separate system instruction treats documents as untrusted. Source-number and vocabulary checks cannot guarantee factual entailment or perfect resistance to prompt injection.
+
+| Optional API environment variable | Default | Purpose |
+| --- | --- | --- |
+| `RAG_EMBEDDING_MODEL` | `gemini-embedding-001` | Text model supporting retrieval task types and 768 dimensions. Empty disables embeddings. Reindex after changing models. |
+| `RAG_CHUNK_SIZE`, `RAG_CHUNK_OVERLAP` | `800`, `150` | Character target and overlap for new text. Overlap is limited to half the target. |
+| `RAG_KEYWORD_MIN`, `RAG_SEMANTIC_MIN` | `0.02`, `0.65` | Minimum TF-IDF and embedding cosine scores. |
+| `RAG_CANDIDATES`, `RAG_RRF_K` | `24`, `60` | Candidates per channel (at least the requested count) and reciprocal-rank offset. |
+| `GAP_TEST_DATABASE_URL` | unset | Tests only: disposable PostgreSQL URL (`postgresql+psycopg://…`) with schema creation privileges. Otherwise tests use temporary SQLite. |
+
+`GEMINI_API_KEY` enables embeddings, generation and OCR. Text uploads and keyword retrieval work offline. PDFium (`pypdfium2`) and Pillow render scans and verify images. OCR runs on pages without extracted text. Mixed pages, equations and table layouts may need manual verification. Office archives expanding beyond 100 MB are rejected. Gemini calls have a 15-second timeout and at most two attempts per request. Large scans or many batches may exceed serverless limits. Uploads run synchronously with byte progress and an indeterminate processing stage.
+
 ## Technology stack
 
 | Layer | Technology |
 | --- | --- |
 | Frontend | React 19, Vite 6, Tailwind CSS 4, React Router 7, Axios, Recharts, React Markdown, Lucide icons |
 | Backend | Python, Flask, Flask-CORS, Flask-SQLAlchemy |
-| Databases | Postgres in production, SQLite for local development; TF-IDF retrieval over stored material text |
+| Databases | PostgreSQL in production, SQLite for local development; per-document SQL indexes |
 | AI | Google Gemini 3.5 Flash Lite via `google-genai` |
 | Document parsing | pdfplumber, pypdf, python-docx, python-pptx, and Gemini Vision for image transcription |
 | Hosting | Vercel Services — Vite frontend at the root, Flask API in `api/` |

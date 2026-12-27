@@ -35,6 +35,7 @@ Google sign-in requires `GOOGLE_CLIENT_ID` on the API and `VITE_GOOGLE_CLIENT_ID
 | --- | --- | --- |
 | `POST` | `/materials/upload` | Multipart upload up to 10 MB with `material_type`; accepts PDF, DOCX, PPTX, TXT, MD, PNG, and JPG/JPEG |
 | `GET` | `/materials` | List the signed-in user's uploads |
+| `POST` | `/materials/<id>/reindex` | Retry semantic indexing or index pre-upgrade extracted text; returns `{ "material": ... }` |
 | `DELETE` | `/materials/<id>` | Delete one upload |
 | `GET` | `/topic-map` | Get topics and subtopics |
 | `POST` | `/topic-map/rebuild` | Rebuild the map from the uploaded syllabus |
@@ -42,6 +43,10 @@ Google sign-in requires `GOOGLE_CLIENT_ID` on the API and `VITE_GOOGLE_CLIENT_ID
 Uploading a syllabus builds the topic map automatically. Uploading a past paper refreshes exam-frequency weights.
 
 Successful uploads also return an `analysis` object with `filename`, `fileSize` (bytes), `pages`, `pagesIndexed`, `topicsFound`, `chunksCreated`, `status`, and `analyzedAt`. `GET /materials` exposes the same summary per material, which the UI presents as the post-upload analysis card.
+
+New uploads include `analysis.ocrStatus` (`not_required`, `completed`, `partial`, `unavailable`), `quality` (`good` or `review`), `warnings`, `embeddedChunks` and `indexVersion`. `indexed` means keyword search is available even when embeddings are incomplete. Unpaginated formats count as one logical unit for upload statistics. Duplicate file bytes for the same owner return `409` (`status: duplicate`); empty, corrupt or unreadable uploads return `400`. Files are processed synchronously in temporary storage. Reindexing uses stored text, not original images; retry incomplete OCR with a fresh upload after removing the incomplete copy. Legacy materials have no original byte hash and are hashed from extracted text on reindex.
+
+`init_db()` adds `material_indexes` using `create_all` without modifying old material rows. Deletion removes the associated SQL index. TF-IDF uses per-chunk term counts; available vectors are ranked by cosine similarity and fused with keyword results by summing `1 / (k + rank)` across channels. Identical chunks contribute once. Missing credentials, provider errors or model changes leave keyword matches available.
 
 ## Quizzes and reports
 
@@ -100,7 +105,7 @@ The report keeps each member's most recent score per topic, then averages across
 
 Revision plans return both the frontend shape (`days`, each with `date`, `focus`, and `sessions` containing `duration`, `activity`, capitalized `priority`, and `type`) and the legacy `daily_plan` alias (with `date_label` and `duration_minutes`). Sessions cover both revision and reassessment and are derived from the current gap analysis, prioritizing weak topics, exam frequency, and low confidence. Every day's sessions total exactly `hours_per_day * 60` minutes. AI-generated schedules are validated for day count, exact daily budget, known topics, valid priorities, and reassessment coverage before saving; any failure falls back to a deterministic evidence-based plan (`source: "deterministic"`, with `validation.reason`). Saved plans are refreshed automatically after a new quiz submission.
 
-Explain Topic returns the answer plus a `sources` array with filename, page, section, relevance, and a text preview.
+Explain Topic returns the answer plus a `sources` array with `filename`, `page` (slide number for PPTX), `section`, `relevance` (maximum matching cosine score), `preview`, `document_id`, `chunk_id`, `material_type`, `embedding_model` and `index_version`. Unknown page, section or model values are null. Source numbers refer to this ordered array. When generation fails, matched passages remain available. Quiz citation labels omit unknown locations.
 
 ### Schema compatibility
 

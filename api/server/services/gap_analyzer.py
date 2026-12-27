@@ -490,12 +490,11 @@ def _session_priority(item):
 def _build_session_sequence(ranked):
     """Build a deterministic rotation of revision and reassessment work items."""
     if not ranked:
-        return [{"topic": "General review", "status": "medium", "type": "revision"}]
+        ranked = [{"topic": "General review", "status": "medium"}]
 
     sequence = []
     for item in ranked:
         sequence.append({"item": item, "type": "revision"})
-    for item in reversed(ranked):
         sequence.append({"item": item, "type": "reassessment"})
     return sequence
 
@@ -828,8 +827,8 @@ Return ONLY valid JSON, no markdown fences."""
             }
             return plan
         reason = "AI plan failed validation: " + "; ".join(issues[:3])
-    except Exception as exc:
-        reason = f"AI plan generation failed: {exc}"
+    except Exception:
+        reason = "AI plan generation failed: API unavailable"
 
     fallback["source"] = "deterministic"
     fallback["validation"] = {

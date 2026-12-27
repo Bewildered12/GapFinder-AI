@@ -85,17 +85,19 @@ export const changePassword = (payload) => route(
   payload,
 );
 
-export const uploadMaterial = (file, materialType) => {
+export const uploadMaterial = (file, materialType, onUploadProgress) => {
   if (isDemoMode()) return demoApi.uploadMaterial(file, materialType);
   const formData = new FormData();
   formData.append('file', file);
   formData.append('material_type', materialType);
   return api.post('/materials/upload', formData, {
+    onUploadProgress,
     headers: { 'Content-Type': undefined },
   });
 };
 
 export const getMaterials = () => route(() => api.get('/materials'), demoApi.getMaterials);
+export const reindexMaterial = (id) => api.post(`/materials/${id}/reindex`);
 
 export const deleteMaterial = (id) => route(
   () => api.delete(`/materials/${id}`),
@@ -361,6 +363,12 @@ export const getCompletedTasks = () => route(
   () => Promise.resolve({ data: { completed: {} } }),
   demoApi.getCompletedTasks,
 );
+
+export const formatSource = (source) => {
+  const file = source.file || source.filename;
+  const unit = /\.pptx$/i.test(file) ? 'Slide ' : 'p.';
+  return [file, source.chapter, source.section, source.page && `${unit}${source.page}`].filter(Boolean).join(' · ');
+};
 
 export const explainTopic = (query) => route(
   () => api.post('/explain', { query }),

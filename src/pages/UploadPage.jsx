@@ -18,7 +18,7 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
-import { deleteMaterial, getMaterials, rebuildTopicMap, uploadMaterial } from '../api';
+import { deleteMaterial, getMaterials, rebuildTopicMap, uploadMaterial, reindexMaterial, isDemoMode } from '../api';
 import {
   Card,
   EmptyState,
@@ -66,6 +66,16 @@ const toAnalysisResult = (item) => ({
   status: item.status ?? 'indexed',
 });
 
+function IndexDetails({ analysis }) {
+  if (!analysis?.ocrStatus) return null;
+  return (
+    <div className="mt-2 text-[11px] text-muted">
+      OCR: {analysis.ocrStatus.replaceAll('_', ' ')} · {analysis.embeddedChunks}/{analysis.chunksCreated} semantic chunks
+      {analysis.warnings?.map((warning) => <p key={warning} className="mt-1 text-amber-700">{warning}</p>)}
+    </div>
+  );
+}
+
 export default function UploadPage() {
   const navigate = useNavigate();
   const inputRef = useRef(null);
@@ -75,7 +85,10 @@ export default function UploadPage() {
   const [files, setFiles] = useState([]);
   const [dragOver, setDragOver] = useState(false);
   const [uploading, setUploading] = useState(false);
+  const [transfer, setTransfer] = useState(null);
+  const [errors, setErrors] = useState([]);
   const [building, setBuilding] = useState(false);
+  const [indexing, setIndexing] = useState(null);
   const [confirm, setConfirm] = useState(null);
   const [toast, setToast] = useState(null);
   const [analysisResults, setAnalysisResults] = useState([]);
@@ -154,6 +167,8 @@ export default function UploadPage() {
     }
 
     setUploading(true);
+    setErrors([]);
+    const retry = [];
     const pendingIds = [];
     const immediateResults = [];
     let successCount = 0;
@@ -163,7 +178,10 @@ export default function UploadPage() {
       for (let index = 0; index < files.length; index += 1) {
         const file = files[index];
         try {
-          const res = await uploadMaterial(file, type);
+          setTransfer({ index, percent: null });
+          const res = await uploadMaterial(file, type, ({ loaded, total }) => {
+            if (total) setTransfer({ index, percent: Math.floor(100 * loaded / total) });
+          });
           successCount += 1;
           const material = res.data.material;
           const analysis = res.data.analysis
@@ -174,6 +192,7 @@ export default function UploadPage() {
             pendingIds.push(material.id);
           }
         } catch (err) {
+          if (err.response?.status !== 409) retry.push(file);
           failures.push(`${file.name}: ${err?.response?.data?.error || err?.message || 'Upload failed.'}`);
         }
       }
@@ -184,8 +203,9 @@ export default function UploadPage() {
       if (pendingIds.length > 0) {
         setPendingMaterialIds((prev) => [...pendingIds, ...prev]);
       }
+      setFiles(retry);
+      setErrors(failures);
       if (successCount > 0) {
-        setFiles([]);
         if (inputRef.current) inputRef.current.value = '';
       }
 
@@ -205,10 +225,28 @@ export default function UploadPage() {
     }
   };
 
+  const retryIndex = async (item) => {
+    setIndexing(item.id);
+    try {
+      const { data: { material } } = await reindexMaterial(item.id);
+      setMaterials((rows) => rows.map((row) => row.id === item.id ? material : row));
+      setAnalysisResults((rows) => rows.map((row) => row.materialId === item.id
+        ? { ...material.analysis, materialId: item.id } : row));
+      const complete = material.analysis.embeddedChunks === material.chunkCount;
+      setToast(complete ? { tone: 'success', message: 'Semantic index ready.' }
+        : { tone: 'info', message: 'Keyword search ready. Semantic indexing is still unavailable.' });
+    } catch (err) {
+      setToast({ tone: 'error', message: err.response?.data?.error || 'Could not retry indexing.' });
+    } finally {
+      setIndexing(null);
+    }
+  };
+
   const handleDelete = async () => {
     if (!confirm) return;
     try {
       await deleteMaterial(confirm.id);
+      setAnalysisResults((rows) => rows.filter((row) => row.materialId !== confirm.id));
       setToast({ tone: 'success', message: `${confirm.filename} removed from your sources.` });
       setConfirm(null);
       load();
@@ -337,8 +375,18 @@ export default function UploadPage() {
                 </>
               )}
             </div>
+            {uploading && transfer && (
+              <div role="status" className="mt-3 text-xs text-muted">
+                File {transfer.index + 1} of {files.length} · {transfer.percent === 100
+                  ? 'Extracting text and indexing…' : `Uploading ${transfer.percent == null ? '…' : `${transfer.percent}%`}`}
+                {transfer.percent === 100
+                  ? <progress aria-label="Processing document" className="mt-2 h-1.5 w-full accent-indigo-600" />
+                  : <ProgressBar value={transfer.percent ?? 0} />}
+              </div>
+            )}
+            {errors.map((message, i) => <p key={i} role="alert" className="mt-2 text-xs text-red-700">{message}</p>)}
             <button type="submit" disabled={files.length === 0 || uploading} className="gf-btn-primary mt-4 w-full !py-3">
-              {uploading ? <><Loader2 className="h-4 w-4 animate-spin" /> Uploading & indexing…</> : <><FileUp className="h-4 w-4" /> Upload & index {files.length > 1 ? `${files.length} sources` : 'source'}</>}
+              {uploading ? <><Loader2 className="h-4 w-4 animate-spin" /> Uploading & indexing…</> : <><FileUp className="h-4 w-4" /> {errors.length && files.length ? 'Retry upload' : `Upload & index ${files.length > 1 ? `${files.length} sources` : 'source'}`}</>}
             </button>
           </form>
 
@@ -362,6 +410,7 @@ export default function UploadPage() {
                     </div>
                     <span className="gf-badge gf-badge-strong"><Check className="h-3 w-3" /> Processed</span>
                   </div>
+                  <IndexDetails analysis={analysisResult} />
                   <div className="mt-3 grid grid-cols-3 gap-2">
                     {[
                       { label: 'Topics found', value: analysisResult.topicsFound },
@@ -429,6 +478,13 @@ export default function UploadPage() {
                           <Trash2 className="h-4 w-4 text-red-500" />
                         </button>
                       </div>
+                      <IndexDetails analysis={item.analysis} />
+                      {!isDemoMode() && !processing && (item.analysis?.embeddedChunks ?? 0) < item.chunkCount && (
+                        <button className="mt-2 text-xs font-semibold text-indigo-600" disabled={indexing !== null}
+                          onClick={() => retryIndex(item)}>
+                          {indexing === item.id ? 'Indexing…' : 'Retry semantic indexing'}
+                        </button>
+                      )}
                       <div className="mt-3 flex flex-wrap items-center gap-2">
                         <span className={`gf-badge ${processing ? 'gf-badge-medium' : 'gf-badge-strong'}`}>
                           {processing ? <><Loader2 className="h-3 w-3 animate-spin" /> Processing</> : <><Check className="h-3 w-3" /> Processed</>}

@@ -1,7 +1,13 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { normaliseGapItem, normaliseLiveAttempt, normaliseLiveResult } from '../src/api.js';
+import { formatSource, normaliseGapItem, normaliseLiveAttempt, normaliseLiveResult } from '../src/api.js';
+
+test('source labels support live and demo metadata without invented pages', () => {
+  assert.equal(formatSource({ filename: 'notes.md', page: null }), 'notes.md');
+  assert.equal(formatSource({ filename: 'slides.pptx', page: '3' }), 'slides.pptx · Slide 3');
+  assert.equal(formatSource({ file: 'book.pdf', chapter: 'Logic', page: 2 }), 'book.pdf · Logic · p.2');
+});
 
 const liveAttempt = {
   id: 7,

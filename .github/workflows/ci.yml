@@ -18,6 +18,15 @@ jobs:
     name: Build and test
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: gaptest
+          POSTGRES_DB: gaptest
+        ports:
+          - 5432:5432
+        options: --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
 
     steps:
       - name: Check out repository
@@ -31,6 +40,9 @@ jobs:
 
       - name: Install frontend dependencies
         run: npm ci
+
+      - name: Test frontend
+        run: npm run test:web
 
       - name: Build frontend
         run: npm run build
@@ -50,3 +62,8 @@ jobs:
 
       - name: Run backend tests
         run: python -m pytest -q tests
+
+      - name: Verify retrieval on PostgreSQL
+        env:
+          GAP_TEST_DATABASE_URL: postgresql+psycopg://postgres:gaptest@localhost:5432/gaptest
+        run: python -m pytest -q tests/test_hybrid.py

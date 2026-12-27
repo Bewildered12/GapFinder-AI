@@ -12,7 +12,7 @@ import {
   Send,
   Sparkles,
 } from 'lucide-react';
-import { explainTopic, getGapReport, getMaterials } from '../api';
+import { explainTopic, getGapReport, getMaterials, formatSource } from '../api';
 import {
   Card,
   PageHeader,
@@ -159,7 +159,7 @@ export default function ExplainPage() {
                             {message.sources.map((source, index) => (
                               <div key={index} className="rounded-lg border border-slate-100 bg-slate-50 px-3 py-2">
                                 <p className="text-[11px] font-semibold text-indigo-700">
-                                  {source.file} · {source.chapter}, {source.section}, p.{source.page}
+                                  {formatSource(source)}
                                 </p>
                                 <p className="mt-0.5 line-clamp-2 text-[10px] italic text-slate-500">“{source.preview}”</p>
                               </div>

@@ -9,7 +9,7 @@ import json
 import logging
 import re
 
-from server.services.rag_engine import retrieve, _get_genai_client, GEMINI_MODEL
+from server.services.rag_engine import retrieve, _get_genai_client, GEMINI_MODEL, citation_label, source_block
 
 logger = logging.getLogger(__name__)
 OPTION_LETTERS = ("A", "B", "C", "D")
@@ -126,7 +126,7 @@ def _validate_generated_question(raw, citations, retrieved, seen_keys):
         "correct_answer": answer,
         "explanation": explanation,
         "citation": citation,
-        "source_chunk": source_chunk[:500],
+        "source_chunk": source_chunk,
     }, None
 
 
@@ -146,7 +146,7 @@ def generate_quiz(user_id: int, topics: list[str], num_questions: int = 10,
     try:
         client = _get_genai_client()
     except Exception:
-        logger.exception("Gemini client unavailable for quiz generation")
+        logger.warning("Gemini client unavailable for quiz generation")
         return []
 
     seen_keys = set()
@@ -175,10 +175,10 @@ def generate_quiz(user_id: int, topics: list[str], num_questions: int = 10,
         try:
             retrieved = retrieve(user_id, topic, n_results=4)
         except Exception:
-            logger.exception("Retrieval failed for topic %r", topic)
+            logger.warning("Quiz retrieval unavailable")
             continue
         if not retrieved:
-            logger.info("No source chunks found for topic %r", topic)
+            logger.info("No source chunks found")
             continue
 
         # Build context from retrieved chunks
@@ -186,8 +186,8 @@ def generate_quiz(user_id: int, topics: list[str], num_questions: int = 10,
         citations = []
         for i, chunk in enumerate(retrieved, 1):
             meta = chunk["metadata"]
-            citation = f"{meta.get('filename', 'Unknown')}, Page {meta.get('page', '?')}, Section: {meta.get('section', 'General')}"
-            context_parts.append(f"[Source {i}: {citation}]\n{chunk['text']}")
+            citation = citation_label(meta)
+            context_parts.append(source_block(i, chunk))
             citations.append(citation)
 
         context = "\n\n---\n\n".join(context_parts)
@@ -231,7 +231,7 @@ Return ONLY valid JSON, no markdown fences.
 
             parsed = json.loads(text)
         except Exception:
-            logger.exception("Question generation failed for topic %r", topic)
+            logger.warning("Question generation failed")
             continue
 
         if isinstance(parsed, dict):
@@ -245,7 +245,7 @@ Return ONLY valid JSON, no markdown fences.
                 break
             question, reason = _validate_generated_question(raw, citations, retrieved, seen_keys)
             if question is None:
-                logger.info("Rejected generated question for %r: %s", topic, reason)
+                logger.info("Rejected generated question: %s", reason)
                 continue
             seen_keys.add(_normalise_question_key(question["question_text"]))
             questions.append({"topic": topic, **question})
