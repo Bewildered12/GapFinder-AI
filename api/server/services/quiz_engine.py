@@ -143,7 +143,11 @@ def generate_quiz(user_id: int, topics: list[str], num_questions: int = 10,
     `previous_questions` is an optional iterable of previously asked question
     strings (or question dicts) used to avoid repeating questions across quizzes.
     """
-    client = _get_genai_client()
+    try:
+        client = _get_genai_client()
+    except Exception:
+        logger.exception("Gemini client unavailable for quiz generation")
+        return []
 
     seen_keys = set()
     for existing in previous_questions or []:
@@ -271,21 +275,32 @@ def evaluate_answer(question: dict, student_answer: str) -> dict:
     }
 
 
+def _fallback_explanation(stored_explanation, source_chunk, correct_answer):
+    """Return a source-backed explanation without calling Gemini."""
+    stored = str(stored_explanation or "").strip()
+    # Stored explanations were already grounded against the cited chunk at
+    # generation time, so they remain usable even if the chunk text is absent.
+    if stored and (not source_chunk or _is_grounded_text(stored, source_chunk)):
+        return stored, "stored", True
+    if source_chunk:
+        excerpt = source_chunk[:240].strip()
+        return f"According to the cited source: {excerpt}", "excerpt", True
+    return f"The correct answer is {correct_answer}.", "generic", False
+
+
 def evaluate_answer_detailed(question_text: str, options: dict, correct_answer: str,
                               student_answer: str, source_chunk: str, citation: str,
                               stored_explanation: str = "") -> dict:
     """
-    Use Gemini to generate a detailed explanation of why the answer is right/wrong,
-    grounded in the source material.
+    Evaluate an MCQ answer and explain it using Gemini when available.
 
-    If the model response is not grounded in the provided source chunk, fall back
-    to the validated stored explanation or a direct source excerpt. Never invent
-    a citation.
+    Answer scoring never depends on Gemini: if the API key is missing, the client
+    fails, or the model output is not grounded in the cited chunk, the validated
+    stored explanation (or a direct source excerpt) is used instead. A citation
+    is never invented.
     """
-    client = _get_genai_client()
     source_chunk = str(source_chunk or "").strip()
     citation = str(citation or "").strip()
-
     is_correct = student_answer.upper().strip() == correct_answer.upper().strip()
 
     prompt = f"""A student answered a quiz question. Explain why their answer is {"correct" if is_correct else "incorrect"}.
@@ -303,30 +318,27 @@ Source: {citation}
 Give a clear, concise explanation (2-3 sentences) using ONLY the source material.
 Do not mention any page or document that is not listed in Source above."""
 
-    grounded = False
     explanation = ""
+    explanation_source = "generic"
+    grounded = False
     try:
+        client = _get_genai_client()
         response = client.models.generate_content(
             model=GEMINI_MODEL,
             contents=prompt,
         )
         candidate = (response.text or "").strip()
-        if candidate and _is_grounded_text(candidate, source_chunk):
+        if source_chunk and candidate and _is_grounded_text(candidate, source_chunk):
             explanation = candidate
+            explanation_source = "gemini"
             grounded = True
     except Exception:
-        logger.exception("Detailed explanation generation failed")
+        logger.warning("Detailed explanation generation unavailable; using stored source explanation")
 
-    if not grounded:
-        if stored_explanation and _is_grounded_text(stored_explanation, source_chunk):
-            explanation = stored_explanation
-            grounded = True
-        elif source_chunk:
-            excerpt = source_chunk[:240].strip()
-            explanation = f"According to the cited source: {excerpt}"
-            grounded = True
-        else:
-            explanation = f"The correct answer is {correct_answer}."
+    if not explanation:
+        explanation, explanation_source, grounded = _fallback_explanation(
+            stored_explanation, source_chunk, correct_answer
+        )
 
     if not is_correct and not explanation.startswith(f"The correct answer is {correct_answer}"):
         explanation = f"The correct answer is {correct_answer}. {explanation}"
@@ -338,4 +350,5 @@ Do not mention any page or document that is not listed in Source above."""
         "explanation": explanation,
         "citation": citation,
         "grounded": grounded,
+        "explanation_source": explanation_source,
     }

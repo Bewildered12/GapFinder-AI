@@ -1097,6 +1097,31 @@ def submit_quiz(attempt_id):
     if not attempt:
         return jsonify({"error": "Quiz not found"}), 404
 
+    # Repeated submissions must not re-evaluate answers, duplicate TopicScore
+    # history, or rebuild the revision plan a second time.
+    if attempt.completed_at is not None:
+        existing_results = [{
+            "question_id": q.id,
+            "topic": q.topic,
+            "question_text": q.question_text,
+            "options": q.options,
+            "correct_answer": q.correct_answer,
+            "student_answer": q.student_answer,
+            "is_correct": q.is_correct,
+            "explanation": q.explanation,
+            "citation": q.citation,
+        } for q in attempt.questions if q.student_answer]
+        return jsonify({
+            "message": "Quiz already submitted",
+            "already_submitted": True,
+            "score": attempt.score_percent,
+            "correct": attempt.correct_answers,
+            "total": attempt.total_questions,
+            "unanswered_count": sum(1 for q in attempt.questions if not q.student_answer),
+            "results": existing_results,
+            "attempt": attempt.to_dict(),
+        })
+
     data = request.get_json(silent=True) or {}
     answers = clean_answers(data.get("answers", {}))
     if answers is None:
@@ -1194,8 +1219,13 @@ def _update_topic_scores(user_id, attempt):
         else:
             stats["unanswered"] += 1
 
+    recorded_topics = {
+        row.topic for row in TopicScore.query.filter_by(user_id=user_id, attempt_id=attempt.id).all()
+    }
     prior_history = _prior_topic_history(user_id, exclude_attempt_id=attempt.id)
     for topic, stats in topic_stats.items():
+        if topic in recorded_topics:
+            continue
         classification = gap_analyzer.classify_topic_attempt(
             topic,
             stats,

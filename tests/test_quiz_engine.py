@@ -219,3 +219,49 @@ def test_evaluate_answer_detailed_falls_back_to_grounded_explanation(monkeypatch
     assert "chapter 99" not in result["explanation"]
     assert result["citation"] == "notes.txt, Page 3, Section: Plants"
     assert result["grounded"] is True
+
+
+def test_evaluate_answer_detailed_works_without_api_key(monkeypatch):
+    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
+    monkeypatch.setattr("server.services.rag_engine._genai_client", None)
+    source = "Kirchhoff's voltage law states that the sum of voltages around a closed loop is zero."
+    result = quiz_engine.evaluate_answer_detailed(
+        "What does KVL state about a closed loop?",
+        {"A": "Sum is zero", "B": "Sum is infinite", "C": "Current is zero", "D": "Resistance is zero"},
+        "A", "A", source, "circuits.txt, Page 4, Section: KVL",
+        stored_explanation="The sum of voltages around a closed loop is zero.",
+    )
+
+    assert result["is_correct"] is True
+    assert result["explanation_source"] == "stored"
+    assert result["grounded"] is True
+    assert result["citation"] == "circuits.txt, Page 4, Section: KVL"
+    assert "closed loop is zero" in result["explanation"]
+
+
+def test_evaluate_answer_detailed_falls_back_on_ai_outage(monkeypatch):
+    def fail(*, model, contents):
+        raise RuntimeError("503 service unavailable")
+
+    monkeypatch.setattr(quiz_engine, "_get_genai_client", lambda: SimpleNamespace(
+        models=SimpleNamespace(generate_content=fail)
+    ))
+    source = "Ohm's law relates voltage, current, and resistance as V equals I times R."
+    result = quiz_engine.evaluate_answer_detailed(
+        "How does Ohm's law relate V, I, and R?",
+        {"A": "V = I * R", "B": "V = I / R", "C": "V = R / I", "D": "V = I + R"},
+        "A", "B", source, "circuits.txt, Page 1, Section: Basics",
+        stored_explanation="",
+    )
+
+    assert result["is_correct"] is False
+    assert result["explanation_source"] == "excerpt"
+    assert result["grounded"] is True
+    assert result["explanation"].startswith("The correct answer is A.")
+    assert "Ohm's law relates voltage" in result["explanation"]
+
+
+def test_generate_quiz_returns_empty_without_api_key(monkeypatch):
+    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
+    monkeypatch.setattr("server.services.rag_engine._genai_client", None)
+    assert quiz_engine.generate_quiz(1, ["Signals"], 5) == []

@@ -597,7 +597,7 @@ export default function LoginPage() {
 
             <button
               type="button"
-              onClick={() => startDemo()}
+              onClick={() => startDemo('student')}
               disabled={loading}
               className="group mt-3 flex w-full items-center gap-3 rounded-xl border border-indigo-200 bg-gradient-to-r from-indigo-50 to-white p-3.5 text-left transition hover:border-indigo-300 hover:shadow-md disabled:opacity-60"
             >

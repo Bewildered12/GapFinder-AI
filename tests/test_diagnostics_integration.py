@@ -313,3 +313,53 @@ def test_ensure_topic_score_columns_migrates_legacy_table(env):
 
         # Idempotent on repeated startup.
         env.ensure_topic_score_columns()
+
+
+def test_repeated_quiz_submission_is_idempotent_without_api_key(env, client, monkeypatch):
+    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
+    user = register_and_login(client)
+    seed_topics(env, user["id"], ("Signals",))
+    stub_planning_ai(monkeypatch, env)
+
+    # Create a saved plan so submit_quiz also exercises automatic plan refresh without API key.
+    make_attempt(env, user["id"], [("Signals", False, "B", "Prior weak question")])
+    plan_resp = client.post("/api/revision-plan", json={"available_days": 2, "hours_per_day": 1})
+    assert plan_resp.status_code == 200
+
+    attempt_id, question_ids = make_attempt(env, user["id"], [
+        ("Signals", True, "A", "Fresh question 1"),
+        ("Signals", False, "B", "Fresh question 2"),
+    ], write_scores=False)
+    with env.app.app_context():
+        from server.models import db, QuizAttempt
+        attempt = db.session.get(QuizAttempt, attempt_id)
+        attempt.completed_at = None
+        for q in attempt.questions:
+            q.student_answer = None
+            q.is_correct = None
+            q.source_chunk = "Source text about the topic and Signals."
+            q.explanation = "Source text about the topic and Signals."
+        db.session.commit()
+
+    first = client.post(f"/api/quiz/{attempt_id}/submit", json={
+        "answers": {str(question_ids[0]): "A", str(question_ids[1]): "B"},
+    })
+    assert first.status_code == 200
+    first_body = first.get_json()
+    assert first_body.get("already_submitted") is None
+    assert first_body["correct"] == 1
+
+    # Repeated submission with altered answers must not overwrite or duplicate scores.
+    second = client.post(f"/api/quiz/{attempt_id}/submit", json={
+        "answers": {str(question_ids[0]): "D", str(question_ids[1]): "A"},
+    })
+    assert second.status_code == 200
+    second_body = second.get_json()
+    assert second_body["already_submitted"] is True
+    assert second_body["correct"] == 1
+    assert len(second_body["results"]) == 2
+
+    with env.app.app_context():
+        from server.models import TopicScore
+        rows = TopicScore.query.filter_by(user_id=user["id"], attempt_id=attempt_id).all()
+        assert len(rows) == 1

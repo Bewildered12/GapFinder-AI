@@ -80,7 +80,7 @@ export function setActiveDemoUser(user) {
   }
 }
 
-function clearActiveDemoUser() {
+export function clearActiveDemoUser() {
   try {
     localStorage.removeItem(USER_KEY);
   } catch {
